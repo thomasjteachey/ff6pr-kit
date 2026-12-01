@@ -2,6 +2,13 @@
 
 Ranked by likely reuse, duplicate code removed, and the effort to check game behavior. A hook should preserve the game's result when its policy has no answer. Mod repositories own rules, seed flags, formulas, progression, and data.
 
+## Architecture to evaluate
+
+- An FFPR kit can build on the existing `PrGame` build property and runtime game detection. Shared code owns interop and hook validation. A game profile supplies the method, signature, or timing difference when the Pixel Remasters diverge.
+- Keep FF6 mechanics such as Veldt returns, Esper rules, and Rage learning in the FF6 layer. Keep Battle Options' settings and display behavior in Battle Options. Its FF4, FF5, and FF6 builds should declare which features they support per game.
+- Verify support by feature and game. Shared source can build against a game's interop before an in-game check confirms the feature. Leave a capability off when a profile is missing or the patch cannot be installed.
+- Multiple source-built plugins can be loaded together. Use a small shared contract for behaviors that require coordination, such as the held battle frame. Define ordering where two plugins may change the same result.
+
 | Rank | Hook or migration | Use | Effort | Scope |
 | ---: | --- | --- | --- | --- |
 | 1 | Adopt `SnesCommandWeapons` | High | Done | The kit replaces Runic and Bushido lists. Callers can require an expected baseline. |
