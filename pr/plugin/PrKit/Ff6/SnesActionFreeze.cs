@@ -30,7 +30,7 @@ namespace PrKit.Ff6
         public static Func<bool> WhileTurnUp = () => false;     // also while a character waits for a command
         public static readonly TimeHold Hold = new TimeHold();
         public static string Tag = "[kit]";
-        public const string HeldKey = "pr.battle.timeHeldFrame";
+        public const string HeldKey = BattleTimeHooks.HeldFrameKey;
         public static int GaugesHeld, ChantsHeld, ConditionsHeld;
         static bool patched;
 
@@ -38,34 +38,21 @@ namespace PrKit.Ff6
         {
             if (patched) return;
             patched = true;
-            bool gauge = Hooks.Patch(h, AccessTools.DeclaredMethod(typeof(BattleProgressATBFF6), "ATBCalc"), typeof(SnesActionFreeze),
-                                     postfix: nameof(Calc_Postfix), priority: Priority.Last);
-            bool chants = Hooks.Patch(h, AccessTools.Method(typeof(BattleProgressATB), "UpdateChantTime"), typeof(SnesActionFreeze),
-                                      prefix: nameof(Chant_Prefix), priority: Priority.First);
-            bool status = Hooks.Patch(h, AccessTools.Method(typeof(BattleConditionController), "Update"), typeof(SnesActionFreeze),
-                                      prefix: nameof(Conditions_Prefix), priority: Priority.First);
-            // running away charges on the battle clock too (BattleProgressATB.UpdateEscape counts the frame's time)
-            bool escape = Hooks.Patch(h, AccessTools.Method(typeof(BattleProgressATB), "UpdateEscape"), typeof(SnesActionFreeze),
-                                      prefix: nameof(Escape_Prefix), priority: Priority.First);
-            Kit.Info($"{Tag} action freeze: gauge {(gauge ? "hooked" : "NOT hooked")}, chants {(chants ? "hooked" : "NOT hooked")}, " +
-                     $"status timers {(status ? "hooked" : "NOT hooked")}, running away {(escape ? "hooked" : "NOT hooked")}");
+            var hooks = BattleTimeHooks.Apply(h, Held, Count, holdEscape: true);
+            Kit.Info($"{Tag} action freeze: gauge {(hooks.Gauges > 0 ? "hooked" : "NOT hooked")}, chants {(hooks.Chants ? "hooked" : "NOT hooked")}, " +
+                     $"status timers {(hooks.Conditions ? "hooked" : "NOT hooked")}, running away {(hooks.Escape ? "hooked" : "NOT hooked")}");
         }
 
         public static int EscapesHeld;
 
-        // false = this frame's running-away charge skipped
-        public static bool Escape_Prefix()
+        static void Count(BattleTimePart part)
         {
-            try
+            switch (part)
             {
-                if (!Held()) return true;
-                EscapesHeld++;
-                return false;
-            }
-            catch (Exception e)
-            {
-                Hooks.WarnOnce("freeze.escape", e);
-                return true;
+                case BattleTimePart.Gauge: GaugesHeld++; break;
+                case BattleTimePart.Chant: ChantsHeld++; break;
+                case BattleTimePart.Conditions: ConditionsHeld++; break;
+                case BattleTimePart.Escape: EscapesHeld++; break;
             }
         }
 
@@ -99,48 +86,5 @@ namespace PrKit.Ff6
 
         public static bool Acting { get { Held(); return acting; } }
 
-        public static void Calc_Postfix(BattleUnitData __0, ref float __result)
-        {
-            try
-            {
-                if (__result <= 0f || __0 == null || !Held()) return;
-                __result = 0f;
-                GaugesHeld++;
-            }
-            catch (Exception e) { Hooks.WarnOnce("freeze.atb", e); }
-        }
-
-        // false = this frame's chant countdown skipped
-        public static bool Chant_Prefix()
-        {
-            try
-            {
-                if (!Held()) return true;
-                ChantsHeld++;
-                return false;
-            }
-            catch (Exception e)
-            {
-                Hooks.WarnOnce("freeze.chant", e);
-                return true;
-            }
-        }
-
-        // false = this frame's status timers skipped
-        public static bool Conditions_Prefix()
-        {
-            try
-            {
-                if (!Held()) return true;
-                AppDomain.CurrentDomain.SetData(HeldKey, Time.frameCount);
-                ConditionsHeld++;
-                return false;
-            }
-            catch (Exception e)
-            {
-                Hooks.WarnOnce("freeze.status", e);
-                return true;
-            }
-        }
     }
 }
