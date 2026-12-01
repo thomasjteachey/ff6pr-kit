@@ -16,3 +16,11 @@ if (!report.Success) { /* disable or degrade this feature */ }
 `Apply` installs each registered patch at most once per group instance. Patch failures leave the game's own method in place. Callback code must still check the instance type where native method folding is possible, catch its own exceptions, and leave a safe game result. `Hooks.IsA<T>`, `Hooks.WarnOnce`, and `Hooks.NoteOnce` support that pattern.
 
 For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds the owned character, and evaluates mod supplied policies. A policy supplies `On`, `CanEquip`, and optionally `Rejected`. This handles equip restrictions, including seed dependent ones, without placing a mod's rules or data in the kit.
+
+### FF6 battle and recruitment policies
+
+- `SnesEsperBonus` maps seed bonus codes to the game's Esper bonus lookups. Supply the seed and original tables as delegates. Call `Patch(harmony, extendedLevels: false)` to use only the standard bonus lookups.
+- `SnesRages` can disable Leap and teach Rages or observed Lores after a victory. Set the policy delegates and either feed it battle events or let it observe the game's victory hook. `StartSkills.TeachPending()` delivers queued abilities when someone gains the matching command.
+- `SnesSteal` supplies the calculator's original outcome and the target's loot slots. Return a `StealOutcome` to override the hit and slot, or return null to keep the original. The optional observer sees both engine and overridden successes.
+- `SnesRecruitLevels` supplies the recruit, first-join flag, party average, and the engine's expected target. Return null for the engine's correction, zero to keep the current level, or a higher target to use the engine's EXP and growth calculation. `Raise` is also available for applying a level floor to a saved character.
+- `SnesBattleRewards` can adjust the collected EXP and wallet gil, alter EXP before distribution, and inspect the actual result after distribution. A policy that enables `SeparateMagicPoints` can provide different values for Morph, Esper learning, and the result screen. The game object's original value is restored when the calculation exits.
