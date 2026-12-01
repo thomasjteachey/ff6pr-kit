@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using Last.Interpreter;
 using Last.Interpreter.Instructions;
+using Last.Entity.Field;
 
 namespace PrKit.Seeds
 {
@@ -15,9 +16,12 @@ namespace PrKit.Seeds
     public static class ChestBattles
     {
         public static Func<IReadOnlyDictionary<int, int>> Chests = () => null;   // the active seed's (null: none)
+        public static Action<FieldTresureBox> OtherChest;                        // optional policy for other unopened chests
+        public static Func<bool> ExtraBusy;                                     // activity tracked by the caller
         public static string Tag = "[kit]";
         public static string LastChest = "", LastBattle = "";
         public static int Started;
+        public static bool Starting { get; private set; }   // direct encounter, without an event's formation remap
 
         static int queued;
         static float queuedAt;
@@ -31,15 +35,19 @@ namespace PrKit.Seeds
 
         // EventAction.OpenTreasureBox: the coroutine reads the chest's property later, so emptying it
         // here gives the "Monster-in-a-box!" line and nothing else
-        public static void OpenChest_Prefix(global::Last.Entity.Field.FieldTresureBox entity)
+        public static void OpenChest_Prefix(FieldTresureBox entity)
         {
             try
             {
                 var chests = Chests();
-                if (chests == null || chests.Count == 0 || entity == null || entity.isOpen) return;
+                if ((OtherChest == null && (chests == null || chests.Count == 0)) || entity == null || entity.isOpen) return;
                 var p = entity.tresureBoxProperty;
                 if (p == null || global::Last.Map.MapUIManager.GetTreasureFlag(p.FlagId)) return;
-                if (!chests.TryGetValue(p.FlagId, out int party)) return;
+                if (chests == null || !chests.TryGetValue(p.FlagId, out int party))
+                {
+                    OtherChest?.Invoke(entity);
+                    return;
+                }
                 p.ContentId = 1;
                 p.ContentNum = 0;
                 p.MessageKey = "T0001_04_01";   // "Monster-in-a-box!" (the chest's own key is its old contents')
@@ -70,7 +78,8 @@ namespace PrKit.Seeds
             {
                 var b = global::Last.Battle.BattlePlugManager.Instance();
                 bool busy = Integrator.Instance?.IsMainCoreAlive() ?? false;
-                if ((b != null && b.IsBattle()) || busy || global::PrKit.FieldMaps.Current == null || t - queuedAt < 1.5f)
+                if ((b != null && b.IsBattle()) || busy || ExtraBusy?.Invoke() == true ||
+                    global::PrKit.FieldMaps.Current == null || t - queuedAt < 1.5f)
                     return;
                 int party = queued;
                 queued = 0;
@@ -93,7 +102,10 @@ namespace PrKit.Seeds
             mn.mnemonic = "EncountBoss";
             mn.operands = op;
             mc.currentInstruction = mn;
-            global::Last.Interpreter.Instructions.External.Misc.EncountBoss(mc);
+            bool wasStarting = Starting;
+            Starting = true;
+            try { External.Misc.EncountBoss(mc); }
+            finally { Starting = wasStarting; }
             Started++;
             LastBattle = $"monster-in-a-box: party {party}";
             Kit.Info($"{Tag} {LastBattle}");

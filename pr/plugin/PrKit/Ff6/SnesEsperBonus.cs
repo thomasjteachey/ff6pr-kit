@@ -20,12 +20,16 @@ namespace PrKit.Ff6
         public static Action<string, string> SetText = (key, text) => GameText.Set(key, text);
         public static string Tag = "[kit]";
         public static string LastBonus = "";
-        static bool busy;
+        static bool useExtendedLevels = true;
+        [ThreadStatic] static bool busy;
 
         const int Hp10 = 0, Hp100 = 6, LevelMinus1 = 7, Level50 = 8, Speed1 = 11, Speed2 = 12, None = 0xFF;
 
-        public static void Patch(Harmony h)
+        public static void Patch(Harmony h) => Patch(h, extendedLevels: true);
+
+        public static void Patch(Harmony h, bool extendedLevels)
         {
+            useExtendedLevels = extendedLevels;
             var t = typeof(Serial.FF6.Management.MagicStoneData);
             int n = 0;
             foreach (var (name, post) in new[] { ("GetParameterType", nameof(Type_Postfix)), ("GetParameterValue", nameof(Value_Postfix)),
@@ -37,6 +41,7 @@ namespace PrKit.Ff6
                 n++;
             }
             Kit.Info($"{Tag} esper bonuses: {n} of 4 lookups hooked");
+            if (!extendedLevels) return;
             var level = AccessTools.Method(typeof(Last.Systems.StatusUpProvider), "Execution");
             if (level != null)
             {
@@ -56,7 +61,7 @@ namespace PrKit.Ff6
             bool HasCode(int c) { foreach (var v in vanilla.Values) if (v == c) return true; return false; }
             if (code == Speed2 && !HasCode(Speed2)) { want = Speed1; scale = 2; }
             else if (code == Hp100 && !HasCode(Hp100)) { want = Hp10; scale = 10; }
-            else if (code == LevelMinus1 || code == Level50) want = None;
+            else if (useExtendedLevels && (code == LevelMinus1 || code == Level50)) want = None;
             else if (code > 16) want = None;
             foreach (var kv in vanilla)
                 if (kv.Value == want) return (kv.Key, scale, code);
@@ -117,12 +122,12 @@ namespace PrKit.Ff6
                     key = longText ? "WC_ESPER_HP100" : "WC_ESPER_HP100_SHORT";
                     SetText(key, longText ? "+100% bonus to HP increase at next level-up" : "HP +100%");
                 }
-                else if (d.Value.Code == LevelMinus1)
+                else if (useExtendedLevels && d.Value.Code == LevelMinus1)
                 {
                     key = "BC_ESPER_LEVEL_MINUS1";
                     SetText(key, "LV -1");
                 }
-                else if (d.Value.Code == Level50)
+                else if (useExtendedLevels && d.Value.Code == Level50)
                 {
                     key = "BC_ESPER_LEVEL50";
                     SetText(key, "LV +50% (EXP toward the next level)");
