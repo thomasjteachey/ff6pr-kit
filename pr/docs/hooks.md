@@ -158,6 +158,24 @@ An eligibility policy runs in an `IsCounter` postfix at `Priority.Last` and rece
 
 Cover (`ProtectExtractTarget` and the hit calculation), reflect (`OverrideToReflectAct`), and the Black Belt counter (`GetBlackBeltCounterAct`) are not exposed yet.
 
+### FF6 hard-coded item tables
+
+FF6 keys some equipment and item effects on IDs in code. `ItemTables.Remap(harmony, owner, table, priority)` takes the table's game type and member, its kind (`Id`, `Array`, or one key of a `Dict`), the items the caller expects it to hold, and their replacement. Each item is an `ItemRef` with both its weapon or armor ID and its content ID, because the game uses either, table by table. The kit owns the interop and the caller keeps its data.
+
+`ItemTables.Classify` reads the IL2CPP field flags and separates the two cases:
+
+- A static field the game reads at run time (`static readonly int[]`, a `Dictionary<int, int[]>`, or a static `int`) is written once. The kit runs the class's static constructor and reads the native contents. It writes only when every positive native value is one of the expected items in one ID space, and it writes the replacement in that space. An empty replacement for an `Id` writes -1. `Update` retries a table whose class or dictionary key is not ready and rewrites a table that a late static constructor reset. A table changed outside the kit is left alone and reported as `Unexpected`.
+- A compile-time constant has no storage and writing one crashes the game. The kit compares its value with the expected items and remaps it at a verified reader. A constant with no verified reader stays native and reports `Unsupported`. A constant whose replacement equals its expected items reports `Unchanged` and installs no hook.
+
+| Constant | Verified reader | What the hook does |
+| --- | --- | --- |
+| `SerialBattleUtility.ArmorIdHornOfDragon` (120) | `SerialBattleUtility.CanContiniusJumpAttack` compares the armor ID in both accessory slots with 120. | A `Priority.First` postfix returns whether the unit wears a replacement item in any equipment slot, because a remapped item may be another kind of armor. Later postfixes see that answer. |
+| `Tamanosuzu.HealingItemId` and `SpcialFlagData.HealingItemId` (content 328) | `Tamanosuzu.CheckUseItem` gates on `SpcialFlagProvider.IsMoveHealing`, collects wearers in `UseEquipmentTamanosuzu`, and heals each valid wearer by `NaturalVitality / 4` through `GiveHealToPartyCharacter`. | `IsMoveHealing` and `UseEquipmentTamanosuzu` take the party by reference and cannot be patched. A prefix runs the same steps with the replacement items: the party from `GetDuringTheMoveList`, the native `CheckCharacterInvalid`, and the native heal. The result is true when anyone wears a replacement. A postfix cannot cancel this effect, because the heal runs before the method returns. |
+
+Not exposed: `SpcialFlagData.NonEncountItemId`, `EncountDownItemId`, and `DashItemId` are compared inside the closures `<IsEncount>b__20_0`, `<GetEncountValue>b__22_0`, and `<CanDash>b__19_0`, which each take one equipment `KeyValuePair` by value. `IsEncount` and `GetEncountValue` and their provider wrappers take the party by reference and cannot be patched. `PassiveContentProvider.GetPreeMptiveWeight` compares with 324 and 325 (Alarm Piercing and Gale Hairpin). `UniqueUpdateParameterProvider.UseItemSuperBall` and `UpdateParameter` compare with 19 (Super Ball).
+
+The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
+
 ### FF6 map transition requests
 
 `MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
