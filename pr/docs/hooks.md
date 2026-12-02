@@ -87,3 +87,9 @@ The vtable installer matches the native method's metadata and code pointer. Meth
 `BattleActQueue.ObserveSubmission` observes the three-argument `BattleActExection.SetBattleActData` after normal-priority prefixes. The callback receives the base act, follow-up act, and weapon flag. Observers run in registration order and should leave both acts alone. Diagnostics see the arguments the engine is about to receive, including any edits from earlier prefixes.
 
 The executor chooses whether and where to queue the follow-up. It can insert the follow-up before a pending interrupt in a dual-wield sequence or return without inserting it if that interrupt is missing. Later, `InitPrepareState` selects an act from the queue and sets `InStagingBattleActData` before it calls act creation.
+
+### FF6 map transition requests
+
+`MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
+
+The first applicable policy in descending priority wins. Equal priorities use registration order. An optional preparation callback runs before the replacement is passed to the native handler. The native handler schedules the transition, and field readiness can be sampled later through `FieldMaps.Active`.
