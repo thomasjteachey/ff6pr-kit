@@ -11,11 +11,11 @@ Ranked by likely reuse, duplicate code removed, and the effort to check game beh
 
 | Rank | Hook or migration | Use | Effort | Scope |
 | ---: | --- | --- | --- | --- |
-| 1 | Share damage popup context | High | Migrated | `DamagePopups` serves MP number colors and Battle Options’ HP/MP ticker. It scopes hit metadata to the matching view and installs one dispatcher for multiple plugins. |
-| 2 | Observe active field and departure | High | Migrated | `FieldMaps.Active` serves WC’s New Game fallback and a recovery-point scanner. Direct entity lookups still use `FieldMaps.Controller`. Scene, script, and roster readiness have distinct timing. |
-| 3 | Observe the ATB action-end delegate | High | Migrated | `BattleActionEnd` replaces three copies of the FF6 handler. Commands that bypass the delegate retain their separate completion detection. |
-| 4 | Compose FF6 command release and usability policies | High | Migrated | `SnesCommandAvailability` consolidates MagiTek and Leap with the downstream weapon and Morph policies. MagiTek uses the separate release dispatcher for command visibility. |
-| 5 | Share cast and ATB display hooks | High | Migrated | `AtbDisplayHooks` shares the duration, gauge, and live chant boundaries with Battle Options. The kit’s SNES wait policy uses the same duration site. Per-game capabilities gate ATB and callers retain display priority and settings. |
+| 1 | Share damage popup context | High | Done | `DamagePopups` serves MP number colors and Battle Options’ HP/MP ticker. It scopes hit metadata to the matching view and installs one dispatcher for multiple plugins. |
+| 2 | Observe active field and departure | High | Done | `FieldMaps.Active` serves WC’s New Game fallback and a recovery-point scanner. Direct entity lookups still use `FieldMaps.Controller`. A new field revision covers map reloads on a reused field object. Scene, script, and roster readiness have distinct timing. |
+| 3 | Observe the ATB action-end delegate | High | Done | `BattleActionEnd` replaces three copies of the FF6 handler. Commands that bypass the delegate retain their separate completion detection. |
+| 4 | Compose FF6 command release and usability policies | High | Done | `SnesCommandAvailability` consolidates MagiTek and Leap with the downstream weapon and Morph policies. MagiTek uses the separate release dispatcher for command visibility. |
+| 5 | Share cast and ATB display hooks | High | Done | `AtbDisplayHooks` shares the duration, gauge, and live chant boundaries with Battle Options. The kit’s SNES wait policy uses the same duration site. Per-game capabilities gate ATB and callers retain display priority and settings. |
 | 6 | Observe battle start, victory, and exit | High | Moderate | WC’s scaling, objective and origin work polls for enemies and late formation IDs. Keep its timeout and escape/victory semantics until the shared lifecycle can deliver the same information. |
 | 7 | Observe formation and combatant construction | Medium | Moderate | Battle Options applies backgrounds at native formation initialization and actor creation. WC needs the later enemy/formation readiness phase. Verify both timings before providing a lifecycle API. |
 | 8 | Remap scripted encounter parties | High | Moderate | Handle normal and boss encounter operands and restore them after the call. |
