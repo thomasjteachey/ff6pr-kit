@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using Last.Management;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -58,14 +59,18 @@ namespace PrKit
 
         public static Last.Map.FieldController Controller => Current?.fieldController;
 
-        // A loaded, active field with a map ID. A null value means the field has departed or
-        // its map ID is still being installed. A map can change while reusing the FieldMap.
+        // The field can stay active while the map controller's resources are being exchanged.
+        // Wait out those states before exposing the map to callers that use its coordinates.
         public static ActiveField? Active
         {
             get
             {
                 if (Current == null) return null;
-                int map = Last.Management.UserDataManager.Instance()?.CurrentMapId ?? 0;
+                var manager = Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>();
+                var state = manager?.GetCurrentState();
+                if (state is SubSceneManagerMainGame.State.Init or SubSceneManagerMainGame.State.ChangeMap or
+                    SubSceneManagerMainGame.State.FieldReady) return null;
+                int map = UserDataManager.Instance()?.CurrentMapId ?? 0;
                 return map > 0 ? new ActiveField(map, Changes) : null;
             }
         }
