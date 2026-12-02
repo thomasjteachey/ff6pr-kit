@@ -81,3 +81,9 @@ The vtable installer matches the native method's metadata and code pointer. Meth
 ### FF6 act creation
 
 `BattleActCreation.Observe` shares one prefix on FF6's `FunctionProvider.CreateActFunction`. Observers run in registration order after normal-priority prefixes and just before the native provider. They can read the `BattleActData` attacker, command, abilities, and targets, and update their own bookkeeping. The provider retains ownership of the act and its result.
+
+### FF6 follow-up act submission
+
+`BattleActQueue.ObserveSubmission` observes the three-argument `BattleActExection.SetBattleActData` after normal-priority prefixes. The callback receives the base act, follow-up act, and weapon flag. Observers run in registration order and should leave both acts alone. Diagnostics see the arguments the engine is about to receive, including any edits from earlier prefixes.
+
+The executor chooses whether and where to queue the follow-up. It can insert the follow-up before a pending interrupt in a dual-wield sequence or return without inserting it if that interrupt is missing. Later, `InitPrepareState` selects an act from the queue and sets `InStagingBattleActData` before it calls act creation.
