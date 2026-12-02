@@ -156,7 +156,27 @@ A type policy runs in a `Calculation` prefix while the roll is pending. The high
 
 An eligibility policy runs in an `IsCounter` postfix at `Priority.Last` and receives the unit, the act, the hit type, the native answer, and the unit's queued counters. Every policy is asked. The highest-priority non-null answer wins, and a refusal wins a tie at equal priority. The exclusion list still applies after a yes. A filed observer runs in a `SetCounter` postfix when `calcResults` grew during the call. `CounterModule` is a `MonoBehaviour`, so the hooks check it with `is null`: its `== null` reports a live module as destroyed inside the patch. `CounterModule.Clear` and `ResetCount` share one body, so the kit doesn't patch them. A required hook that fails to install makes the registration return false and leaves the native counters in place.
 
-Cover (`ProtectExtractTarget` and the hit calculation), reflect (`OverrideToReflectAct`), and the Black Belt counter (`GetBlackBeltCounterAct`) are not exposed yet.
+Cover, reflect, and the Black Belt counter have their own phases: see [FF6 targets, cover, reflect, and Black Belt](#ff6-targets-cover-reflect-and-black-belt).
+
+### FF6 targets, cover, reflect, and Black Belt
+
+`BattleTargets.Register`, `BattleCover.RegisterGuard`, `BattleCover.ObserveCovered`, `BattleCover.ObserveHits`, `BattleReflect.ObserveReflected`, and `BlackBeltCounters.RegisterChance` follow FF6's target order, verified in game:
+
+1. Every battle function that picks targets calls `TargetFunction.CommonExtractTarget`. Its callers are `BattleFunction2.FixedTarget` (through `ProtectExtractTarget`), the recovery functions, Scan, the jumps, the unique-ability provider, `BattleFunctionIndirect.HitCalc`, and `BattleFunction41`. It calls the FF6 `SerialBattleUtility.CommonExtractTarget` through the vtable, which ends in `TargetFunction.ExtractTarget`.
+2. `ExtractTarget` takes the default targets, applies confusion, and moves an act off dead targets (`SingleTargetRedoSelect`, `TargetAttackChangeByUnableFight`). For an ability with a process program, it asks the unique-ability provider. Then it calls `ChangeForciblyTarget`, `CheckAndOverrideToReflectAct`, Runic (`ChangeTargetUnitsMagicSealSword`), and `CheckRandamAct`, in that order.
+3. `CheckAndOverrideToReflectAct` calls `OverrideToReflectAct` once for each target that has Reflect, unless the ability or item ignores it. When the caster and the reflecting unit are on the same side, the act bounces to a random unit of the other side. Otherwise it bounces back to the caster. The bounced units go to `ReflectedTargetUnitDatas` and replace the reflecting unit among the targets.
+4. Only `BattleFunction2.FixedTarget` calls `ProtectExtractTarget`. After `CommonExtractTarget`, for an act left with one target, it picks a guard: `ProtectTarget` for jobs with innate cover, otherwise a knight (condition `TipsForKnights`) for a Near Fatal ally. It writes the guard with `BattleActData.SetProtectData`. `BattleFunction2.HitCalc` then computes all the act's hits.
+5. After a physical hit (`GetForAiType` 1), `ActSelectPlayerController.ActSelectReceivedDamage` tries Interceptor's counter, then `GetSpSwordSkyCounterAct`, then `ActUtility.GetBlackBeltCounterAct(attacker, target)`. That method counters when the target is on the attacker's other side, has condition `BlackBelt` (613), and rolls `random(100) < 75`. The 75 is a literal, not `BattlePassiveConstants.BlackBeltCounterPercentage`. The counter is `BattleProvider.CreateFightActData(target, attacker, Interrupt)` with `isCounter` set.
+
+A target policy runs in a `CommonExtractTarget` postfix at `Priority.Last`, after Reflect and Runic, and receives the act and its targets. The highest-priority answer with at least one unit replaces the targets through `ChangeTargetUnits`. Null or an empty answer keeps the game's targets. Cover is chosen after this, from the policy's targets.
+
+A cover policy runs in a `ProtectExtractTarget` postfix at `Priority.Last` for each act left with one target. It receives the act, the target, and the game's guard, or null. It returns null to keep the game's choice, `CoverChoice.None` for no cover, or a guard. The highest-priority answer wins. The kit writes a new guard with `SetProtectData` and makes it the act's only target. To remove the game's cover, it clears `ProtectedTarget` and `ProtectUnitOthers` and puts the target back. A covered observer then receives the guard, the covered unit, the game's guard, and the deciding policy, or `native`. A hit observer's `begin` and `end` run around `BattleFunction2.HitCalc` for every covered act, whoever chose the guard. `begin` runs in a `Priority.First` prefix and `end` in a finalizer, so `end` also runs when the calculation throws.
+
+A reflect observer runs in an `OverrideToReflectAct` postfix and receives the act, the reflecting unit, and the units the act bounced to.
+
+A Black Belt policy replaces only the 75% roll. A `Priority.First` prefix on `GetBlackBeltCounterAct` asks the policies only when the game would roll. Every policy is asked. The highest-priority answer wins, and a refusal wins a tie at equal priority. A yes builds the game's counter act, and a no returns none. When every policy abstains, the game rolls. `BlackBeltCounters.LastDecidedBy` names the deciding policy.
+
+None of these methods shares its code with another method. A required hook that fails to install makes the registration return false and leaves the native phase in place. `SnesAiHost` still narrows a planned enemy act with its own postfixes on `CommonExtractTarget`, `ExtractTarget`, and `UniqueExtractTarget`. They run before a target policy.
 
 ### FF6 hard-coded item tables
 

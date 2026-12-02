@@ -35,6 +35,7 @@ static class Program
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
         Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
+        Test("battle phases: first answer, vote, priority order", BattlePhasePolicies);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
     }
@@ -84,6 +85,25 @@ static class Program
     {
         try { body(); passes++; Console.WriteLine($"PASS  {name}"); }
         catch (Exception e) { failures++; Console.WriteLine($"FAIL  {name}: {e.Message}"); }
+    }
+
+    // PrKit/Ff6/BattlePhaseRules.cs: how targets, cover and Black Belt policies pick one answer
+    static void BattlePhasePolicies()
+    {
+        var errors = new List<string>();
+        var first = new List<(int, string, Func<string>)> { (5, "abstain", () => null), (5, "throws", () => throw new Exception("x")), (2, "a", () => "A"), (1, "b", () => "B") };
+        Eq(("A", "a", "throws"), (PrKit.Ff6.BattlePhaseRules.First(first, (n, e) => errors.Add(n)) is var r ? (r.Answer, r.By, string.Join(",", errors)) : default), "the first non-null answer; a throw abstains");
+        Eq((null, null), PrKit.Ff6.BattlePhaseRules.First(new List<(int, string, Func<string>)> { (0, "n", () => null) }), "all abstain: native");
+        var vote = new List<(int, string, Func<bool?>)> { (3, "yes", () => true), (3, "no", () => false), (1, "low", () => true) };
+        Eq(((bool?)false, "no"), PrKit.Ff6.BattlePhaseRules.Vote(vote), "a refusal wins at equal priority");
+        vote = new List<(int, string, Func<bool?>)> { (3, "no", () => false), (3, "yes", () => true), (1, "low", () => true) };
+        Eq(((bool?)false, "no"), PrKit.Ff6.BattlePhaseRules.Vote(vote), "a later yes at equal priority doesn't undo it");
+        vote = new List<(int, string, Func<bool?>)> { (3, "skip", () => null), (1, "low", () => true), (1, "low2", () => false) };
+        Eq(((bool?)false, "low2"), PrKit.Ff6.BattlePhaseRules.Vote(vote), "the highest priority that answers");
+        Eq(((bool?)null, (string)null), PrKit.Ff6.BattlePhaseRules.Vote(new List<(int, string, Func<bool?>)>()), "no policy: native");
+        var list = new List<(int Priority, string Name, int Decide)> { (5, "a", 0), (0, "b", 0), (0, "c", 0), (-2, "d", 0) };
+        Eq((1, 3, 4, 0), (PrKit.Ff6.BattlePhaseRules.InsertAt(list, 5), PrKit.Ff6.BattlePhaseRules.InsertAt(list, 0),
+            PrKit.Ff6.BattlePhaseRules.InsertAt(list, -9), PrKit.Ff6.BattlePhaseRules.InsertAt(list, 9)), "after equal priorities, in order");
     }
 
     static void Eq<T>(T want, T got, string what)

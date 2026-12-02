@@ -27,6 +27,8 @@
     <Compile Include="..\PrKit\Ff6\SnesStatusClock.cs" />
     <!-- how BattleCalcs composes calculator policies (BattleCalcs.cs is the game's side) -->
     <Compile Include="..\PrKit\Ff6\BattleCalcRules.cs" />
+    <!-- how the battle target phases pick one policy answer (BattlePhases.cs is the game's side) -->
+    <Compile Include="..\PrKit\Ff6\BattlePhaseRules.cs" />
     <!-- run here: BepInEx's config/logging and Harmony's types (plain .NET; no patching happens) -->
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="true" />
     <Reference Include="$(GameDir)\BepInEx\core\0Harmony.dll" Private="true" />
