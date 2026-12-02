@@ -5,6 +5,8 @@ using Object = UnityEngine.Object;
 
 namespace PrKit
 {
+    public readonly record struct ActiveField(int MapId, int Revision);
+
     // The field (FieldMap and its fieldController) without searching every loaded object.
     //
     // Object.FindObjectOfType<FieldMap>() walks every object in the scene. On the Steam Deck that takes
@@ -55,6 +57,18 @@ namespace PrKit
         }
 
         public static Last.Map.FieldController Controller => Current?.fieldController;
+
+        // A loaded, active field with a map ID. A null value means the field has departed or
+        // its map ID is still being installed. A map can change while reusing the FieldMap.
+        public static ActiveField? Active
+        {
+            get
+            {
+                if (Current == null) return null;
+                int map = Last.Management.UserDataManager.Instance()?.CurrentMapId ?? 0;
+                return map > 0 ? new ActiveField(map, Changes) : null;
+            }
+        }
 
         static bool Alive(FieldMap m) => m != null;   // Unity's ==: false once the object is destroyed
 
