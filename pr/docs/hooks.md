@@ -84,6 +84,16 @@ The vtable installer matches the native method's metadata and code pointer. Meth
 
 `BattleActCreation.Observe` shares one prefix on FF6's `FunctionProvider.CreateActFunction`. Observers run in registration order after normal-priority prefixes and just before the native provider. They can read the `BattleActData` attacker, command, abilities, and targets, and update their own bookkeeping. The provider retains ownership of the act and its result.
 
+### FF6 enemy ability and target inputs
+
+`EnemyActInputs.Register` runs at the normal prefix priority on `ActSelectEnemy.CreateActData(int, BattleUnitData[], ActType)`. The SNES AI host runs first and matches its pending target plan to the original ability ID. The policy receives the enemy selector, that ability ID, a read-only snapshot of any supplied targets, and the act type. Use the selector to read the acting unit or the attacker for an interrupt.
+
+Return null to abstain or return an ability ID and one target decision. Set `ReplaceTargets` to false to keep the incoming array. Set it to true to supply explicit targets, or pair it with a null target list to ask FF6 to select targets. The highest-priority valid policy owns both arguments. Equal priorities use registration order. Invalid decisions and callback failures leave the inputs available to the next policy. FF6 receives the incoming arguments when no policy chooses a replacement.
+
+FF6 looks up the chosen ability and uses it to select targets when the argument is null. Confusion takes its own targeting branch and Temptation can substitute an ability there. The constructor builds the act and fills empty targets through `ActUtility.GetDefaultTarget`. When the SNES AI host supplied a plan, it still constrains the act to the script's targets where applicable after construction and during target extraction.
+
+Manual player selection opens the battle command UI and submits the UI's acts through `ActSelectPlayer.DecisionDelegate`. Auto-battle replay builds an act through `ActSelectAuto.CreateActDataAuto(BattleActData)`. Both have their own selection flow. Provider-entry observation and follow-up queue submission happen at their separate boundaries.
+
 ### FF6 follow-up act submission
 
 `BattleActQueue.ObserveSubmission` observes the three-argument `BattleActExection.SetBattleActData` after normal-priority prefixes. The callback receives the base act, follow-up act, and weapon flag. Observers run in registration order and should leave both acts alone. Diagnostics see the arguments the engine is about to receive, including any edits from earlier prefixes.
