@@ -35,6 +35,7 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `EventSystemCalls.RegisterNamespace` dispatches custom script calls such as `MYMOD:command`, passing the command suffix to the handler. Return the interpreter's result, including its wait code. `RegisterExact` also supports native instructions. Return null to observe the call and let the game run it.
 - `ChestBattles` owns the unopened-chest check and delayed battle start. A mod can customize other unopened chests with `OtherChest`, report its own pending events with `ExtraBusy`, and consult `Starting` to exclude direct chest battles from event remaps.
 - `EventFlashes` takes an optional opacity instead of the script value for one flash. The original operand is restored after the instruction runs.
+- `EventOperands.RegisterItemGrant` gives FF6 policies the incoming content ID and quantity at `GetItem`. Return null to abstain or a content ID to choose what the instruction grants. The highest-priority choice wins, with equal priorities resolved in registration order. The game keeps its quantity and interpreter result. A finalizer restores the content ID in the captured operand array on normal and exceptional exits.
 - `BattleTimeHooks` uses the caller's predicate to hold gauge gain, chants, status timers, and optionally escape charge. Conditions publish the held frame for other plugins that keep their own clock. Pass `sharedProgress: true` for the other ATB games.
 
 ### Active field and battle observers

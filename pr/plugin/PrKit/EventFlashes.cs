@@ -35,10 +35,7 @@ namespace PrKit
             catch (Exception e) { Hooks.WarnOnce("event-flash", e); }
         }
 
-        public static void Restore((Il2CppStructArray<int> Values, int Original) __state)
-        {
-            try { if (__state.Values != null) __state.Values[3] = __state.Original; }
-            catch (Exception e) { Hooks.WarnOnce("event-flash-restore", e); }
-        }
+        public static void Restore((Il2CppStructArray<int> Values, int Original) __state) =>
+            EventOperands.RestoreInt(__state, 3, "event-flash-restore");
     }
 }
