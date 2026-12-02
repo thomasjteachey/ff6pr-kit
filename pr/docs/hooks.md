@@ -77,3 +77,7 @@ Use this snapshot for roster repairs and keep early load hooks for work the game
 `SnesEquipmentAccess.Register` shares one dispatcher at the equipment provider's virtual entry. It calls the original with the character status ID and gives every policy the native result. Return `null` to abstain, `true` to restrict the character to accessories, or `false` to allow all slots governed by this check. The highest-priority decision wins. A restriction wins at equal priority.
 
 The vtable installer matches the native method's metadata and code pointer. Methods that share the compiled code body continue to use that body directly. Call `RetryWhenReady` from the mod runner if the provider initializes after plugin startup.
+
+### FF6 act creation
+
+`BattleActCreation.Observe` shares one prefix on FF6's `FunctionProvider.CreateActFunction`. Observers run in registration order after normal-priority prefixes and just before the native provider. They can read the `BattleActData` attacker, command, abilities, and targets, and update their own bookkeeping. The provider retains ownership of the act and its result.

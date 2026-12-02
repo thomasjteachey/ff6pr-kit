@@ -21,19 +21,19 @@ Ranked by likely reuse, duplicate code removed, and the effort to check game beh
 | 8 | Remap scripted encounter parties | High | Done | `ScriptedEncounters` scopes normal and boss party replacements to one call and restores the captured operand array. WC records encounter origins after normal completion and retains its chest bypass. |
 | 9 | Observe save and roster readiness | High | Done | `SaveRoster` waits for the FF6 save read and an active field before exposing the owned roster. Title loads, same-slot in-game loads, and New Game are verified. Seed selection keeps its early load callback. |
 | 10 | Override the accessory-only equipment check | High | Done | `SnesEquipmentAccess` shares the FF6 provider's virtual dispatch and calls the original for the native result. The priority rules, native fallback, and folded battle predicates have runtime coverage. |
-| 11 | Observe or modify act creation | High | Hard | `FunctionProvider.CreateActFunction` has separate AI, lore, command, and recovery callers. Establish an observation phase and define the order of policies that modify the act. |
-| 12 | Observe or modify the act queue | Medium | Moderate | Expose committed actions separately from actions being built. |
+| 11 | Observe act creation | High | Done | `BattleActCreation` shares the native provider prefix used by AI, lore tracking, command and recovery bookkeeping, status popup resets, and the battle log. |
+| 12 | Observe or modify the act queue | Medium | Moderate | The three-argument `SetBattleActData` receives the base act, follow-up act, and weapon-proc flag. Distinguish submission from staging and establish when proc edits and diagnostics run. |
 | 13 | Redirect a map transition | Medium | Moderate | Expose source, destination, entry point, and transition options. |
 | 14 | Observe field-cell entry | Medium | Moderate | Detect movement onto a cell separately from loading or warping onto it. |
 | 15 | Override event operands for one call | Medium | Moderate | Restore the same operand storage after script calls, including on exceptions. |
-| 16 | Substitute an enemy ability before act selection | Medium | Moderate | Expose the ability, actor, and target context before the game selects targets. |
+| 16 | Choose act inputs before native selection | Medium | Hard | Define ownership of ability and target changes while the game is still choosing the act. Include the enemy ability substitution case. |
 | 17 | Choose status tick amounts and intervals | High | Hard | Expose periodic damage and healing separately from the kit's SNES clock. |
 | 18 | Observe status attempts, application, and removal | Medium | Hard | Expose the distinct results of a status attempt and what actually changed. |
 | 19 | Choose battle opening and initial ATB | Medium | Hard | Use the encounter type and the last gauge initialization for the opening. |
 | 20 | Remap hard-coded item effects | High | Hard | Distinguish writable provider lists from constants that need hooks at the reader. |
 | 21 | Compose battle calculator policies | High | Very hard | Define ordering and result ownership for physical damage, magic damage, and recovery. |
 | 22 | Expose target, cover, reflect, and counter phases | Medium | Very hard | Verify each boundary separately before exposing it. |
-| 23 | Observe weapon, relic, and item procs | Medium | Hard | Expose the appropriate action phase so callers can supply their own effects. |
+| 23 | Observe weapon, relic, and item procs | Medium | Hard | Find the reader for the shared weapon-proc rate table and verify when per-act changes can be restored. Verify the separate relic and item dispatch sites. |
 | 24 | Customize Esper learning lists and summon visibility | Medium | Hard | Expose game UI inputs and summon visibility without mixing them with equip rules. |
 | 25 | Observe completed battle equipment changes | Medium | Hard | Distinguish a committed change from cancel and track both hands. |
 | 26 | Intercept event messages, choices, and item grants | Medium | Hard | Expose each instruction separately with its own result contract. |
