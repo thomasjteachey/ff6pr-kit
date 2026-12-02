@@ -56,19 +56,30 @@ namespace PrKit
         [ThreadStatic] static Source source;
         static readonly List<Action<DamagePopup>> observers = new List<Action<DamagePopup>>();
         static HookReport? report;
+        static readonly Type[] SourceArgs = { typeof(BattleUnitData), typeof(int), typeof(HitType), typeof(bool) };
+        static readonly Type[] ViewArgs = { typeof(BattleUnitData), typeof(int), typeof(bool), typeof(bool) };
 
         public static HookReport Observe(Harmony h, Action<DamagePopup> observer)
         {
             if (observer == null) throw new ArgumentNullException(nameof(observer));
-            report ??= new HookGroup(h, typeof(DamagePopups), "damage popup context")
-                .Add(typeof(BattleBasicFunction), "CreateDamageView", prefix: nameof(Begin),
-                    args: new[] { typeof(BattleUnitData), typeof(int), typeof(HitType), typeof(bool) },
-                    finalizer: nameof(End), optional: true)
-                .Add(typeof(BattleUtility), "CreateDamageView", postfix: nameof(Created),
-                    args: new[] { typeof(BattleUnitData), typeof(int), typeof(bool), typeof(bool) })
-                .Apply();
+            report ??= Install(h);
             if (report.Value.Success && !observers.Contains(observer)) observers.Add(observer);
             return report.Value;
+        }
+
+        static HookReport Install(Harmony h)
+        {
+            var basic = AccessTools.Method(typeof(BattleBasicFunction), "CreateDamageView", SourceArgs);
+            var group = new HookGroup(h, typeof(DamagePopups), "damage popup context");
+            if (basic != null && Hooks.ShortNativeCode(basic) is string reason)
+            {
+                Kit.Warn($"[patch] damage popup source: {reason}");
+                basic = null;
+            }
+            return group
+                .Add(basic, prefix: nameof(Begin), finalizer: nameof(End), optional: true)
+                .Add(typeof(BattleUtility), "CreateDamageView", postfix: nameof(Created), args: ViewArgs)
+                .Apply();
         }
 
         static DamagePopupKind Classify(HitType hit, BattleBasicFunction function, bool recovery)
@@ -87,26 +98,39 @@ namespace PrKit
         }
 
         public static void Begin(BattleBasicFunction __instance, BattleUnitData __0, HitType __2, bool __3,
-            out Source __state)
+            out Source? __state)
         {
             __state = source;
             source = default;
-            try { source = new Source(__0, __2, __instance, __3); }
+            try
+            {
+                if (Hooks.IsA<BattleBasicFunction>(__instance))
+                    source = new Source(__0, __2, __instance, __3);
+            }
             catch (Exception e) { Hooks.WarnOnce("DamagePopups.Source", e); }
         }
 
-        public static void End(Source __state) => source = __state;
+        public static void End(Source? __state)
+        {
+            if (__state.HasValue) source = __state.Value;
+        }
 
         public static void Created(BattleUnitData __0, int __1, bool __2, bool __3, ViewDamageEntity __result)
         {
             if (__0 == null || __result == null) return;
             var match = __0.Pointer == source.Target ? source : default;
             var popup = new DamagePopup(__0, __result, __1, __2, __3, match.Kind, match.Hit, match.Function);
-            foreach (var observer in observers)
+            var previous = source;
+            source = default;
+            try
             {
-                try { observer(popup); }
-                catch (Exception e) { Hooks.WarnOnce("DamagePopups." + observer.Method.Name, e); }
+                foreach (var observer in observers)
+                {
+                    try { observer(popup); }
+                    catch (Exception e) { Hooks.WarnOnce("DamagePopups." + observer.Method.Name, e); }
+                }
             }
+            finally { source = previous; }
         }
 
         internal static ViewDamageEntity MakeProbePopup(BattleUnitData target, int value, bool recovery)
