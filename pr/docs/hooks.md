@@ -55,3 +55,7 @@ Call `BattleLifecycle.Update()` once from the mod's runner, before features that
 `FormationReady` follows entry once enemy units exist and the formation row is available. Encounter scripts can omit that row, so a caller can set the frame limit for waiting once enemies exist. Formation and sprite construction are earlier native phases.
 
 `ObserveVictory` installs an observer on the native victory-result entry. It runs before the game's reward calculation and has been verified on FF6. The install result enables the caller to retain a fallback if a game build lacks the patch site. Victory observation and reward policy use independent registrations.
+
+### Battle construction
+
+`BattleConstruction.ObserveFormation` runs after the native controller initializes the formation. `ObservePlayer` and `ObserveEnemy` run after the corresponding native combatant data is constructed and provide its sprite entity. A successful registration returns `true`. The kit selects the sprite parameter types for the current game. Battle Options uses these phases for backgrounds and sprite placement.
