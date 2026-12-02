@@ -4,6 +4,9 @@ using HarmonyLib;
 using Last.Battle;
 using Last.Battle.Function;
 using Last.Systems;
+using PopupObserver = System.Action<Last.Battle.BattleUnitData, Last.Battle.ViewDamageEntity, int, bool, bool, int,
+    Last.Systems.HitType?, Last.Battle.Function.BattleBasicFunction>;
+using ProbeFactory = System.Func<Last.Battle.BattleUnitData, int, bool, Last.Battle.ViewDamageEntity>;
 
 namespace PrKit
 {
@@ -53,24 +56,44 @@ namespace PrKit
             }
         }
 
+        // Multiple source-built plugins may load this class. Only the first owns the Harmony
+        // patches and thread-local context. The AppDomain contract uses shared game and BCL types.
+        const string ServiceKey = "pr.battle.damage-popups.v1";
+        const string HookName = "damage popup context";
         [ThreadStatic] static Source source;
-        static readonly List<Action<DamagePopup>> observers = new List<Action<DamagePopup>>();
-        static HookReport? report;
+        static readonly List<PopupObserver> observers = new List<PopupObserver>();
+        static readonly HashSet<Action<DamagePopup>> registered = new HashSet<Action<DamagePopup>>();
+        static ProbeFactory probeFactory;
         static readonly Type[] SourceArgs = { typeof(BattleUnitData), typeof(int), typeof(HitType), typeof(bool) };
         static readonly Type[] ViewArgs = { typeof(BattleUnitData), typeof(int), typeof(bool), typeof(bool) };
 
         public static HookReport Observe(Harmony h, Action<DamagePopup> observer)
         {
             if (observer == null) throw new ArgumentNullException(nameof(observer));
-            report ??= Install(h);
-            if (report.Value.Success && !observers.Contains(observer)) observers.Add(observer);
-            return report.Value;
+            lock (AppDomain.CurrentDomain)
+            {
+                if (AppDomain.CurrentDomain.GetData(ServiceKey) is not
+                    ValueTuple<Action<PopupObserver>, ProbeFactory, int, int, int> service)
+                {
+                    var report = Install(h);
+                    service = (Subscribe, CreateProbePopup, report.Installed, report.RequiredFailed, report.OptionalFailed);
+                    AppDomain.CurrentDomain.SetData(ServiceKey, service);
+                }
+                var (subscribe, createProbe, installed, requiredFailed, optionalFailed) = service;
+                probeFactory = createProbe;
+                if (requiredFailed == 0 && registered.Add(observer))
+                    subscribe((target, view, value, recovery, miss, kind, hit, function) =>
+                        observer(new DamagePopup(target, view, value, recovery, miss, (DamagePopupKind)kind, hit, function)));
+                return new HookReport(HookName, installed, requiredFailed, optionalFailed);
+            }
         }
+
+        static void Subscribe(PopupObserver observer) => observers.Add(observer);
 
         static HookReport Install(Harmony h)
         {
             var basic = AccessTools.Method(typeof(BattleBasicFunction), "CreateDamageView", SourceArgs);
-            var group = new HookGroup(h, typeof(DamagePopups), "damage popup context");
+            var group = new HookGroup(h, typeof(DamagePopups), HookName);
             if (basic != null && Hooks.ShortNativeCode(basic) is string reason)
             {
                 Kit.Warn($"[patch] damage popup source: {reason}");
@@ -119,21 +142,23 @@ namespace PrKit
         {
             if (__0 == null || __result == null) return;
             var match = __0.Pointer == source.Target ? source : default;
-            var popup = new DamagePopup(__0, __result, __1, __2, __3, match.Kind, match.Hit, match.Function);
             var previous = source;
             source = default;
             try
             {
                 foreach (var observer in observers)
                 {
-                    try { observer(popup); }
+                    try { observer(__0, __result, __1, __2, __3, (int)match.Kind, match.Hit, match.Function); }
                     catch (Exception e) { Hooks.WarnOnce("DamagePopups." + observer.Method.Name, e); }
                 }
             }
             finally { source = previous; }
         }
 
-        internal static ViewDamageEntity MakeProbePopup(BattleUnitData target, int value, bool recovery)
+        internal static ViewDamageEntity MakeProbePopup(BattleUnitData target, int value, bool recovery) =>
+            probeFactory?.Invoke(target, value, recovery);
+
+        static ViewDamageEntity CreateProbePopup(BattleUnitData target, int value, bool recovery)
         {
             var previous = source;
             try

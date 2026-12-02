@@ -10,7 +10,7 @@ namespace PrKit
         static readonly Type[] ChantArgs = { typeof(BattleActData) };
         static readonly Type[] GaugeArgs = { typeof(BattlePlayerData), typeof(float) };
 
-        public static bool HasGauge => Game.Is(PrGame.FF4, PrGame.FF5, PrGame.FF6);
+        public static bool HasGauge => Game.Current is PrGame.FF4 or PrGame.FF5 or PrGame.FF6;
 
         // A mod that owns the wait supplies its postfix at normal priority. Display observers
         // use Priority.Last so their totals include that result.

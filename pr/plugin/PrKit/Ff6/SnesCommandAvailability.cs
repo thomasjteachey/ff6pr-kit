@@ -4,6 +4,7 @@ using HarmonyLib;
 using Last.Data.Master;
 using Last.Data.User;
 using Serial.FF6.Management;
+using UsePolicy = System.Func<Last.Data.User.OwnedCharacterData, Last.Data.Master.Command, bool, bool?>;
 
 namespace PrKit.Ff6
 {
@@ -12,34 +13,44 @@ namespace PrKit.Ff6
 
     public static class SnesCommandAvailability
     {
-        static readonly List<(int Priority, Func<CommandUse, bool?> Decide)> policies =
-            new List<(int, Func<CommandUse, bool?>)>();
-        static HookReport? report;
+        const string ServiceKey = "pr.ff6.command-usability.v1";
+        static readonly List<(int Priority, UsePolicy Decide)> policies = new List<(int, UsePolicy)>();
+        static readonly HashSet<Func<CommandUse, bool?>> registered = new HashSet<Func<CommandUse, bool?>>();
 
         // The highest priority policy to return a decision owns the result. At equal priority,
         // an explicit denial wins. Each policy sees the same result from the engine.
         public static bool Register(Harmony h, Func<CommandUse, bool?> decide, int priority = 0)
         {
             if (decide == null) throw new ArgumentNullException(nameof(decide));
-            report ??= new HookGroup(h, typeof(SnesCommandAvailability), "FF6 command usability")
-                .Add(typeof(CommandAvailableData), "IsAvailable", postfix: nameof(AfterCheck),
-                    args: new[] { typeof(OwnedCharacterData), typeof(Command),
-                        typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedCharacterData>),
-                        typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedItemData>) })
-                .Apply();
-            if (!report.Value.Success) return false;
-            if (!policies.Exists(p => p.Decide == decide))
+            lock (AppDomain.CurrentDomain)
             {
-                int index = policies.FindIndex(p => p.Priority < priority);
-                policies.Insert(index < 0 ? policies.Count : index, (priority, decide));
+                if (AppDomain.CurrentDomain.GetData(ServiceKey) is not Action<UsePolicy, int> subscribe)
+                {
+                    var report = new HookGroup(h, typeof(SnesCommandAvailability), "FF6 command usability")
+                        .Add(typeof(CommandAvailableData), "IsAvailable", postfix: nameof(AfterCheck),
+                            args: new[] { typeof(OwnedCharacterData), typeof(Command),
+                                typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedCharacterData>),
+                                typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedItemData>) })
+                        .Apply();
+                    if (!report.Success) return false;
+                    subscribe = Subscribe;
+                    AppDomain.CurrentDomain.SetData(ServiceKey, subscribe);
+                }
+                if (registered.Add(decide))
+                    subscribe((character, command, available) => decide(new CommandUse(character, command, available)), priority);
+                return true;
             }
-            return true;
+        }
+
+        static void Subscribe(UsePolicy decide, int priority)
+        {
+            int index = policies.FindIndex(p => p.Priority < priority);
+            policies.Insert(index < 0 ? policies.Count : index, (priority, decide));
         }
 
         public static void AfterCheck(CommandAvailableData __instance, OwnedCharacterData __0, Command __1, ref bool __result)
         {
             if (__1 == null || !Hooks.IsA<CommandAvailableData>(__instance)) return;
-            var check = new CommandUse(__0, __1, __result);
             int winner = 0;
             bool? decision = null;
             foreach (var policy in policies)
@@ -47,7 +58,7 @@ namespace PrKit.Ff6
                 if (decision.HasValue && policy.Priority < winner) break;
                 try
                 {
-                    var answer = policy.Decide(check);
+                    var answer = policy.Decide(__0, __1, __result);
                     if (!answer.HasValue) continue;
                     if (decision == null || answer == false) decision = answer;
                     winner = policy.Priority;
