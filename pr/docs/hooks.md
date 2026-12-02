@@ -36,3 +36,14 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 - `ChestBattles` owns the unopened-chest check and delayed battle start. A mod can customize other unopened chests with `OtherChest`, report its own pending events with `ExtraBusy`, and consult `Starting` to exclude direct chest battles from event remaps.
 - `EventFlashes` takes an optional opacity instead of the script value for one flash. The original operand is restored after the instruction runs.
 - `BattleTimeHooks` uses the caller's predicate to hold gauge gain, chants, status timers, and optionally escape charge. Conditions publish the held frame for other plugins that keep their own clock. Pass `sharedProgress: true` for the other ATB games.
+
+### Active field and battle observers
+
+- `FieldMaps.Active` reports the active map ID and field revision through the cached field finder. It returns null when the field departs. Compare both values to detect a new map when the engine reuses the field object. Consumers choose when to sample it and own entity settle times, script readiness, and save or roster readiness.
+- `BattleActionEnd.Observe` calls FF6 ATB observers in registration order after the native action-end handler resets the gauge. It passes the unit and counter flag through. An action that bypasses this delegate requires its own completion signal.
+- `DamagePopups.Observe` reports the created view, target, value, recovery and miss flags, and available hit type. Its source scope is restored on normal and exceptional exits. The direct view factory can still report a popup without hit metadata. A process-wide registration installs the native patches once for source-built plugins. Observers run in registration order and leave the factory result alone.
+- `AtbDisplayHooks` resolves the ATB chant duration and the player gauge's input and draw phases. `TryGetChant` reads the current action and clock for a unit. FF4 can read the live clock when no duration hook attaches. FF5 offers the gauge boundary. FF1–3 skip ATB registration. A wait policy can use normal Harmony priority, a duration observer can use `Priority.Last`, and gauge callers can select `Priority.First` for the native input or `Priority.Last` for the final displayed value. Wait formulas, display choices, and rendering belong to callers.
+
+### FF6 command usability
+
+`SnesCommandAvailability.Register` observes the FF6 engine's `IsAvailable` result. Return null to abstain. The highest-priority decision wins, and a denial wins at equal priority. Every policy sees the same incoming value. Source-built plugins share a dispatcher and policy order for each site. Use `RegisterRelease` for `IsCommandRelease`, which controls whether a command is listed.
