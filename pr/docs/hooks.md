@@ -47,3 +47,11 @@ For FF6, `PrKit.Ff6.SnesEsperEquip` owns the common `SetMagicStone` patch, finds
 ### FF6 command usability
 
 `SnesCommandAvailability.Register` observes the FF6 engine's `IsAvailable` result. Return null to abstain. The highest-priority decision wins, and a denial wins at equal priority. Every policy sees the same incoming value. Source-built plugins share a dispatcher and policy order for each site. Use `RegisterRelease` for `IsCommandRelease`, which controls whether a command is listed.
+
+### Battle lifecycle
+
+Call `BattleLifecycle.Update()` once from the mod's runner, before features that consume battle state. `Current` holds the sampled active battle. An exit is delivered before the next entry. The exit carries the most recent terminal judgment, with `None` for an exit whose judgment was unavailable.
+
+`FormationReady` follows entry once enemy units exist and the formation row is available. Encounter scripts can omit that row, so a caller can set the frame limit for waiting once enemies exist. Formation and sprite construction are earlier native phases.
+
+`ObserveVictory` installs an observer on the native victory-result entry. It runs before the game's reward calculation and has been verified on FF6. The install result enables the caller to retain a fallback if a game build lacks the patch site. Victory observation and reward policy use independent registrations.
