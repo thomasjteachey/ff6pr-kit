@@ -146,6 +146,18 @@ Source-built copies share one installation through a subscription delegate that 
 
 A type policy runs in a `Calculation` prefix while the roll is pending. The highest-priority non-null answer is written to the cache, and the native method returns it without rolling. Battle flag 27 still applies afterwards. `TypeDecidedBy` names the deciding policy, or `native`. A gauge policy runs once per battle, after the `SetPreeMptive` inside `InitBattleFormation`, and receives the type, the units, and each unit's current gauge. `Set` takes a 0-100 value. A unit keeps the value from the highest-priority policy that set it. Units no policy sets keep the native range. `BattlePopPlug.ChangeState` and `GetResult` share their code with unrelated accessors, so the kit reads and writes the field and does not patch them. A required hook that fails to install makes the registration return false and leaves the native opening in place.
 
+### FF6 counters
+
+`Counters.RegisterEligibility` decides whether a unit may counter an act, and `Counters.ObserveFiled` reports each counter a unit queues. Both use FF6's filing order, verified in game:
+
+1. `BattleActExection.InitCounterAI` calls `CounterModule.InitCounterAI(act, actFunction)`, which walks the act's function groups and calls `InitCounterAI(act, group)` for each.
+2. For each target in the group's calc results that hasn't queued a final attack, the module calls `SetFinalAttack`. A monster counts only while its AI core is alive. Then, when the serial battle utility allows it, the act isn't a counter (`isCounter`), and `IsCount` is under the per-battle limit, it calls `SetRecevieAbility`, `SetCounter`, and `SetRecoveryCounter`, in that order.
+3. `SetCounter` is the only caller of `IsCounter`. `IsCounter` answers no for a Miss and for a unit that can't act (unless the game is over), and otherwise yes while the unit has fewer than two queued counters. `SetCounter` then skips abilities on the misc asset's exclusion list and adds a `CounterCalcInfo` to `calcResults`. `ExecuteCounter` runs the queue later.
+
+An eligibility policy runs in an `IsCounter` postfix at `Priority.Last` and receives the unit, the act, the hit type, the native answer, and the unit's queued counters. Every policy is asked. The highest-priority non-null answer wins, and a refusal wins a tie at equal priority. The exclusion list still applies after a yes. A filed observer runs in a `SetCounter` postfix when `calcResults` grew during the call. `CounterModule` is a `MonoBehaviour`, so the hooks check it with `is null`: its `== null` reports a live module as destroyed inside the patch. `CounterModule.Clear` and `ResetCount` share one body, so the kit doesn't patch them. A required hook that fails to install makes the registration return false and leaves the native counters in place.
+
+Cover (`ProtectExtractTarget` and the hit calculation), reflect (`OverrideToReflectAct`), and the Black Belt counter (`GetBlackBeltCounterAct`) are not exposed yet.
+
 ### FF6 map transition requests
 
 `MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
