@@ -20,8 +20,8 @@ Ranked by likely reuse, duplicate code removed, and the effort to check game beh
 | 7 | Observe formation and combatant construction | Medium | Done | `BattleConstruction` supplies native formation and sprite construction callbacks to Battle Options. FF6 uses the base sprite parameter and FF1–5 use separate player and enemy types. |
 | 8 | Remap scripted encounter parties | High | Done | `ScriptedEncounters` scopes normal and boss party replacements to one call and restores the captured operand array. WC records encounter origins after normal completion and retains its chest bypass. |
 | 9 | Observe save and roster readiness | High | Done | `SaveRoster` waits for the FF6 save read and an active field before exposing the owned roster. Title loads, same-slot in-game loads, and New Game are verified. Seed selection keeps its early load callback. |
-| 10 | Override the accessory-only equipment check | High | Hard | The callers duplicate the FF6 class vtable scan. Verify policy ownership, the original fallback, and that calls using other methods with the folded code body keep their behavior. |
-| 11 | Observe or modify act creation | High | Hard | Expose the actor, command, ability, and targets in a defined order. |
+| 10 | Override the accessory-only equipment check | High | Done | `SnesEquipmentAccess` shares the FF6 provider's virtual dispatch and calls the original for the native result. The priority rules, native fallback, and folded battle predicates have runtime coverage. |
+| 11 | Observe or modify act creation | High | Hard | `FunctionProvider.CreateActFunction` has separate AI, lore, command, and recovery callers. Establish an observation phase and define the order of policies that modify the act. |
 | 12 | Observe or modify the act queue | Medium | Moderate | Expose committed actions separately from actions being built. |
 | 13 | Redirect a map transition | Medium | Moderate | Expose source, destination, entry point, and transition options. |
 | 14 | Observe field-cell entry | Medium | Moderate | Detect movement onto a cell separately from loading or warping onto it. |

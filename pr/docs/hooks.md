@@ -71,3 +71,9 @@ The game reads the selected party IDs and returns its usual interpreter result. 
 `SaveRoster.Current` reports a populated owned roster on an active field outside battle. Call `SaveRoster.Install` during FF6 plugin startup to track native save reads and map restoration. Each read that reaches restoration advances `RestoreRevision` once, including repeated loads of the same slot. A fresh game can also expose a ready roster. Installation failure leaves the active-field and populated-roster checks available.
 
 Use this snapshot for roster repairs and keep early load hooks for work the game needs before deserialization, such as seed selection. Consumers retain their own retry cadence and script guards.
+
+### FF6 accessory-only equipment check
+
+`SnesEquipmentAccess.Register` shares one dispatcher at the equipment provider's virtual entry. It calls the original with the character status ID and gives every policy the native result. Return `null` to abstain, `true` to restrict the character to accessories, or `false` to allow all slots governed by this check. The highest-priority decision wins. A restriction wins at equal priority.
+
+The vtable installer matches the native method's metadata and code pointer. Methods that share the compiled code body continue to use that body directly. Call `RetryWhenReady` from the mod runner if the provider initializes after plugin startup.
