@@ -45,7 +45,8 @@ namespace PrKit
 
         public static void AfterRestore(LoadData __instance, bool __runOriginal)
         {
-            if (hooks?.Success != true || !__runOriginal || !Hooks.IsA<LoadData>(__instance)) return;
+            // The game also restores map data outside the save reader. Consume each read once.
+            if (!reading || !__runOriginal || !Hooks.IsA<LoadData>(__instance)) return;
             reading = false;
             restoredFrame = Time.frameCount;
             RestoreRevision++;
