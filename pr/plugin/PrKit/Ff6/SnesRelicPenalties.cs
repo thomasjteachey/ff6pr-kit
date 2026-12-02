@@ -51,8 +51,8 @@ namespace PrKit.Ff6
         {
             mod = m;
             Hooks.Patch(h, typeof(CalcExecuteCorrection), "GetAccessoryPhysicalCorrectionValue", typeof(SnesRelicPenalties), postfix: nameof(Correction_Postfix));
-            Hooks.Patch(h, typeof(CalcControllerProvider), "GetFightStatus", typeof(SnesRelicPenalties), postfix: nameof(Result_Postfix));
-            Hooks.Patch(h, typeof(CalcControllerProvider), "GetThrowStatus", typeof(SnesRelicPenalties), postfix: nameof(Result_Postfix));
+            // a multiplier on Fight and Throw results (BattleCalcs): it composes with other mods' factors
+            BattleCalcs.RegisterMultiplier(h, "snes relic penalties", ResultFactor);
             Kit.Info($"[relics] {m.Name}: Offering {(m.Offering ? "x0.5 on every physical hit by a character (SNES)" : "the PR's (Attack only)")}; " +
                      $"Genji Glove {(m.Genji == GenjiRule.SnesBug ? "-25% unless dual wielding (the SNES's own bug)" : m.Genji == GenjiRule.SnesBugPlainFight ? "-25% unless dual wielding, on Attack only (T-Edition)" : m.Genji == GenjiRule.Pr ? "the PR's (-25% on Attack while dual wielding)" : "no penalty")}");
         }
@@ -120,30 +120,32 @@ namespace PrKit.Ff6
             return f;
         }
 
-        public static void Result_Postfix(CalcControllerProvider __instance, ICalcResult __result)
+        // wanted / value, so that alone it gives the SNES's integer steps exactly
+        static double? ResultFactor(BattleCalc calc)
         {
-            if (!On || __result == null || __instance == null) return;
+            var __instance = calc.Provider;
+            if (!On || __instance == null || (calc.Site != CalcSite.Fight && calc.Site != CalcSite.Throw)) return null;
             try
             {
                 var c = __instance.userCharaData;
-                if (c == null) return;   // monsters: none
-                var hit = __result.GetHitType();
-                if (hit != HitType.Hit && hit != HitType.Critical) return;
-                int value = __result.GetValue(false);
-                if (value <= 0) return;
+                if (c == null) return null;   // monsters: none
+                var hit = calc.NativeHitType;
+                if (hit != HitType.Hit && hit != HitType.Critical) return null;
+                int value = calc.Value;
+                if (value <= 0) return null;
                 double f = Factor(c, out var why, __instance.ability != null && __instance.ability.TypeId == 4);
-                if (f >= 0.999) return;
+                if (f >= 0.999) return null;
                 // the SNES's integer steps: the Offering's LSR, then damage - damage / 4
                 int v = value;
                 if (why.Contains("Offering")) v >>= 1;
                 if (why.Contains("Genji")) v -= v >> 2;
                 v = Math.Max(1, v);
-                __result.SetValue(v);
                 Applied++;
                 string who = c.Name, w = why.Trim();
                 Hooks.NoteOnce("snes-relic-" + w, () => $"[relics] {mod.Name}: {who}'s physical hit {value} -> {v} ({w}, the SNES's)");
+                return (double)v / value;
             }
-            catch (Exception e) { Hooks.WarnOnce("SnesRelicPenalties", e); }
+            catch (Exception e) { Hooks.WarnOnce("SnesRelicPenalties", e); return null; }
         }
 
         // In a battle (a mod's test run decides when): the first party member's Fight and Mug through the game's

@@ -20,19 +20,20 @@ namespace PrKit.Ff6
             public bool Changed;
             public double Factor;
             public string Base, Override;
+            public int[] AddConditions;   // condition ids the override adds to the result, or null
         }
 
         // Policies come in descending priority, ties in registration order. Each function receives the current value.
         //  1. base: the first answer replaces the native value;
         //  2. multipliers: every finite, non-negative factor joins one product, applied once and rounded half to even;
-        //  3. override: the first answer sets the value and optionally the hit type;
+        //  3. override: the first answer sets the value, optionally the hit type, and conditions to add;
         //  4. clamp: only when a policy changed the value or hit type. The first answer gives the limits; otherwise a
         //     positive native value that still lands stays at least 1, and nothing goes past 9999.
         // A policy that throws abstains. A value every policy left alone is not written back.
         public static Composed Compose(int native, int nativeHit,
             IReadOnlyList<(string Name, Func<int, int?> Choose)> bases,
             IReadOnlyList<(string Name, Func<int, double?> Factor)> factors,
-            IReadOnlyList<(string Name, Func<int, (int Value, int HitType)?> Choose)> overrides,
+            IReadOnlyList<(string Name, Func<int, (int Value, int HitType, int[] AddConditions)?> Choose)> overrides,
             IReadOnlyList<(string Name, Func<int, (int Min, int Max)?> Limits)> clamps,
             Action<string, Exception> onError = null)
         {
@@ -57,13 +58,14 @@ namespace PrKit.Ff6
             {
                 int current = value;
                 var o = Try(name, () => choose(current), onError);
-                if (o is not (int v, int h) || v < 0) continue;
+                if (o is not (int v, int h, var add) || v < 0) continue;
                 c.Override = name;
                 value = v;
                 if (h != Keep) hit = h;
+                if (add != null && add.Length > 0) c.AddConditions = add;
                 break;
             }
-            c.Changed = value != native || hit != nativeHit;
+            c.Changed = value != native || hit != nativeHit || c.AddConditions != null;
             if (c.Changed)
             {
                 int min = native > 0 && Lands(hit) ? 1 : 0, max = MaxValue;
@@ -76,7 +78,7 @@ namespace PrKit.Ff6
                     break;
                 }
                 value = Math.Clamp(value, min, max);
-                c.Changed = value != native || hit != nativeHit;
+                c.Changed = value != native || hit != nativeHit || c.AddConditions != null;
             }
             c.Value = value;
             c.HitType = hit;

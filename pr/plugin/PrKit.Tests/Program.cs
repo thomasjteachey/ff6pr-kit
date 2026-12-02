@@ -44,7 +44,7 @@ static class Program
     {
         var none = new List<(string, Func<int, int?>)>();
         var noF = new List<(string, Func<int, double?>)>();
-        var noO = new List<(string, Func<int, (int, int)?>)>();
+        var noO = new List<(string, Func<int, (int, int, int[])?>)>();
         var noC = new List<(string, Func<int, (int, int)?>)>();
         const int Hit = 0, Miss = 2, Recovery = 4;
         var c = PrKit.Ff6.BattleCalcRules.Compose(500, Hit, none, noF, noO, noC);
@@ -69,12 +69,15 @@ static class Program
         int seen = -1;
         var errors = new List<string>();
         c = PrKit.Ff6.BattleCalcRules.Compose(100, Recovery, none, new List<(string, Func<int, double?>)> { ("x2", v => 2) },
-            new List<(string, Func<int, (int, int)?>)> { ("throws", v => throw new Exception("x")), ("miss", v => { seen = v; return (0, Miss); }), ("never", v => (7, Hit)) },
+            new List<(string, Func<int, (int, int, int[])?>)> { ("throws", v => throw new Exception("x")), ("miss", v => { seen = v; return (0, Miss, null); }), ("never", v => (7, Hit, null)) },
             noC, (n, e) => errors.Add(n));
         Eq((200, 0, Miss, "miss", "throws"), (seen, c.Value, c.HitType, c.Override, string.Join(",", errors)), "override after multipliers");
         c = PrKit.Ff6.BattleCalcRules.Compose(100, Hit, none, noF,
-            new List<(string, Func<int, (int, int)?>)> { ("same", v => (100, PrKit.Ff6.BattleCalcRules.Keep)) }, noC);
+            new List<(string, Func<int, (int, int, int[])?>)> { ("same", v => (100, PrKit.Ff6.BattleCalcRules.Keep, null)) }, noC);
         Eq((false, "same"), (c.Changed, c.Override), "an override that matches the native value writes nothing");
+        c = PrKit.Ff6.BattleCalcRules.Compose(100, Hit, none, noF,
+            new List<(string, Func<int, (int, int, int[])?>)> { ("ko", v => (v, PrKit.Ff6.BattleCalcRules.Keep, new[] { 1 })) }, noC);
+        Eq((true, 100, "1"), (c.Changed, c.Value, string.Join(",", c.AddConditions ?? new int[0])), "an override adding a condition is a change");
     }
 
     static void Test(string name, Action body)
