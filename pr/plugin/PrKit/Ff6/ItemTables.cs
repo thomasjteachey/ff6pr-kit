@@ -392,7 +392,7 @@ namespace PrKit.Ff6
                     Settle(t, owner, ItemTableState.Failed, $"constant {native}: reader hook {reader.Site} not installed (the game's own check stays)");
                     return;
                 }
-                reader.Set(owner.RepContent.Where(v => v > 0).ToArray());
+                reader.Set(owner.RepContent.Where(v => v > 0).ToArray(), native);
                 Settle(t, owner, ItemTableState.Reader, $"constant {native} at {reader.Site}: [{Names(owner.ExpNames, owner.ExpItem)}] -> [{Names(owner.RepNames, owner.RepItem)}]");
             }
         }
@@ -405,6 +405,7 @@ namespace PrKit.Ff6
             Func<Harmony, bool> install;
             bool? installed;
             internal int[] Content;   // replacement content ids while a claim owns the constant, else null
+            internal int Native;      // the constant's own value while a claim owns it
 
             internal bool Install(Harmony h)
             {
@@ -413,7 +414,7 @@ namespace PrKit.Ff6
                 return installed.Value;
             }
 
-            internal void Set(int[] content) => Content = content;
+            internal void Set(int[] content, int native = 0) { Content = content; Native = native; }
 
             static readonly List<Readers> all = new List<Readers>();
             internal static Readers Find(string type, string member) => all.FirstOrDefault(r => r.TypeName == type && r.Member == member);
@@ -443,6 +444,65 @@ namespace PrKit.Ff6
             internal static readonly Readers TintinabarFlag = Add("Serial.FF6.Management.SpcialFlagData", "HealingItemId", "Tamanosuzu.CheckUseItem", TintinabarHook);
 
             internal static int[] TintinabarContent => Tintinabar.Content ?? TintinabarFlag.Content;
+
+            // SpcialFlagData looks for content 329 (Sprint Shoes) in CanDash, 321 (Moogle Charm: no random battles) in
+            // IsEncount and 322 (Charm Bangle: the step value / 1.5) in GetEncountValue, through closures that LINQ's
+            // Any runs over each party member's equipment. Neither end can be hooked: the closures take the entry
+            // by value (Il2CppInterop's trampoline for a by-value KeyValuePair<EquipSlotType, OwnedItemData> throws
+            // a NullReferenceException on every call), and IsEncount, GetEncountValue and EncounterLot.CheckEncount
+            // take the party by reference ("in List"), which Harmony can't wrap. An item's content id is its Content
+            // master's, so the kit lends masters instead: around CanDash() and around the step's
+            // FootMonitoring.ImmediatelyBeforeMoveingAction (which copies the party with SetupCharacterData, then
+            // calls IsEncount and CheckEncount), every owned character's equipped replacement item reports the
+            // constant and an item that is the constant natively but not a replacement reports content 1. A finalizer
+            // puts the ids back, in the owned items and in the step's party copies. The save screen's
+            // SaveContentController.SetData calls keep the game's ids.
+            static bool? dashInstalled, stepInstalled;
+            static bool DashHook(Harmony h) => dashInstalled ??= new HookGroup(h, typeof(ReaderHooks), "FF6 item constant: Sprint Shoes")
+                .Add(typeof(Serial.FF6.Management.SpcialFlagData), "CanDash", prefix: nameof(ReaderHooks.Dash_Prefix),
+                     finalizer: nameof(ReaderHooks.Lend_Finalizer), priority: Priority.Last).Apply().Success;
+            static bool StepHook(Harmony h) => stepInstalled ??= new HookGroup(h, typeof(ReaderHooks), "FF6 item constant: encounter relics")
+                .Add(typeof(Last.Map.FootMonitoring), "ImmediatelyBeforeMoveingAction", prefix: nameof(ReaderHooks.Step_Prefix),
+                     finalizer: nameof(ReaderHooks.Step_Finalizer), priority: Priority.Last).Apply().Success;
+            internal static readonly Readers Dash = Add("Serial.FF6.Management.SpcialFlagData", "DashItemId",
+                "SpcialFlagData.CanDash (ids lent)", DashHook);
+            internal static readonly Readers NoEncounter = Add("Serial.FF6.Management.SpcialFlagData", "NonEncountItemId",
+                "FootMonitoring.ImmediatelyBeforeMoveingAction (ids lent to IsEncount)", StepHook);
+            internal static readonly Readers HalfEncounter = Add("Serial.FF6.Management.SpcialFlagData", "EncountDownItemId",
+                "FootMonitoring.ImmediatelyBeforeMoveingAction (ids lent to GetEncountValue)", StepHook);
+
+            // PassiveContentProvider.GetPreeMptiveWeight collects the targets' equipped content ids. Unless told to
+            // skip it, 324 (Alarm Piercing / Back Guard) returns 0 for states 2 and 4 (back and pincer attacks). Then
+            // 325 (Gale Hairpin) with preeMptiveFlags[1] == 1 gives Max(base - 13, 0) for state 0 and
+            // Min(base + 13, 100) for state 1. Every argument is by value, so one prefix runs the same steps with
+            // either constant's replacement items.
+            static bool? preemptiveInstalled;
+            static bool PreemptiveHook(Harmony h) => preemptiveInstalled ??= new HookGroup(h, typeof(ReaderHooks), "FF6 item constant: preemptive relics")
+                .Add(typeof(Serial.FF6.Management.PassiveContentProvider), "GetPreeMptiveWeight", prefix: nameof(ReaderHooks.Preemptive_Prefix)).Apply().Success;
+            internal static readonly Readers Alarm = Add("Serial.FF6.Management.PassiveContentProvider", "ContentIdAlarmPiercing",
+                "PassiveContentProvider.GetPreeMptiveWeight", PreemptiveHook);
+            internal static readonly Readers Gale = Add("Serial.FF6.Management.PassiveContentProvider", "ContentIdGaleHairpin",
+                "PassiveContentProvider.GetPreeMptiveWeight", PreemptiveHook);
+
+            // UniqueUpdateParameterProvider compares the used item's Item id with 19 in UseItemSuperBall (whether
+            // HitCalc runs HitCalcSuperBall) and inline at the end of UpdateParameter (the hit lowers the target's
+            // temporary parameter 2 by its damage), which reads the item for nothing else. A postfix answers the
+            // first. For the second, a prefix sets the provider's item to null while UpdateParameter runs (a native
+            // Super Ball that is no longer one) or lends a replacement item the Super Ball's Item master (a
+            // replacement that is not one natively); a finalizer restores both.
+            static bool? superBallInstalled;
+            static bool SuperBallHook(Harmony h) => superBallInstalled ??= new HookGroup(h, typeof(ReaderHooks), "FF6 item constant: Super Ball")
+                .Add(typeof(Serial.FF6.Calc.UniqueUpdateParameterProvider), "UseItemSuperBall", postfix: nameof(ReaderHooks.SuperBall_Postfix), priority: Priority.First)
+                .Add(SuperBallUpdate(), prefix: nameof(ReaderHooks.SuperBallUpdate_Prefix),
+                     finalizer: nameof(ReaderHooks.SuperBallUpdate_Finalizer)).Apply().Success;
+            // the battle's UpdateParameter(attackUnit, targetUnit, results, attack results, uniqueKey); the other
+            // overload (CharacterParameterBase) is an empty stub
+            static MethodBase SuperBallUpdate() => AccessTools.GetDeclaredMethods(typeof(Serial.FF6.Calc.UniqueUpdateParameterProvider))
+                .FirstOrDefault(m => m.Name == "UpdateParameter" && m.GetParameters().Length == 5
+                                     && m.GetParameters()[0].ParameterType == typeof(Last.Battle.BattleUnitData));
+            internal static readonly Readers SuperBall = Add("Serial.FF6.Calc.UniqueUpdateParameterProvider", "ItemIdSuperBall",
+                "UniqueUpdateParameterProvider.UseItemSuperBall and UpdateParameter", SuperBallHook);
+            internal const int SuperBallItemId = 19;
         }
 
         static bool Wears(OwnedCharacterData c, int[] content)
@@ -491,6 +551,199 @@ namespace PrKit.Ff6
                     return false;
                 }
                 catch (Exception e) { Hooks.WarnOnce("item-tables.tintinabar", e); return true; }
+            }
+
+            // One lent id: the item it was lent to, whose equipment slot, and its own and lent Content masters.
+            // OwnedItemData.ContentId reads the item's Content master (not its save data), so the lend swaps that
+            // reference; the master data itself is never written.
+            public sealed class Lent
+            {
+                public OwnedItemData Item;
+                public int Character;
+                public Last.Defaine.EquipSlotType Slot;
+                public Last.Data.Master.Content Was, Now;
+            }
+
+            static int lending;   // nested lends (CanDash inside a step) leave the outer one in charge
+            const int Neutral = 1;   // the content an item that is no longer the constant reports (no constant uses it)
+
+            static Last.Data.Master.Content ContentMaster(int id) =>
+                Last.Data.Master.MasterManager.Instance?.GetData<Last.Data.Master.Content>(id);
+
+            // Lend the claimed readers' ids to the owned characters' equipment; null when nothing changed.
+            internal static List<Lent> Lend(params Readers[] readers)
+            {
+                if (lending > 0 || !readers.Any(r => r.Content != null)) return null;
+                List<Lent> lent = null;
+                var owned = Last.Management.UserDataManager.Instance()?.OwnedCharacterList;
+                if (owned == null) return null;
+                foreach (var c in owned)
+                {
+                    var equipment = c?.EquipmentData;
+                    if (equipment == null) continue;
+                    foreach (var kv in equipment)
+                    {
+                        var item = kv.Value;
+                        var was = item?.Content;
+                        if (was == null) continue;
+                        int id = item.ContentId, to = id;
+                        var r = readers.FirstOrDefault(x => x.Content != null && x.Content.Contains(id));
+                        if (r != null) to = r.Native;
+                        else if (readers.Any(x => x.Content != null && x.Native == id)) to = Neutral;
+                        if (to == id) continue;
+                        var now = ContentMaster(to);
+                        if (now == null) continue;
+                        item.Content = now;
+                        (lent ??= new List<Lent>()).Add(new Lent { Item = item, Character = c.Id, Slot = kv.Key, Was = was, Now = now });
+                    }
+                }
+                if (lent != null) lending++;
+                return lent;
+            }
+
+            // Put the Content masters back, in the owned items and in copies of the party made while they were lent.
+            internal static void Return(List<Lent> lent, Il2CppSystem.Collections.Generic.List<OwnedCharacterData> copies = null)
+            {
+                if (lent == null) return;
+                lending = Math.Max(0, lending - 1);
+                foreach (var l in lent)
+                    if (l.Item.Content?.Pointer == l.Now.Pointer) l.Item.Content = l.Was;
+                if (copies == null) return;
+                foreach (var c in copies)
+                {
+                    var equipment = c?.EquipmentData;
+                    if (equipment == null) continue;
+                    foreach (var kv in equipment)
+                    {
+                        var item = kv.Value;
+                        if (item == null) continue;
+                        var l = lent.FirstOrDefault(x => x.Character == c.Id && x.Slot == kv.Key);
+                        if (l != null && item.Content?.Pointer == l.Now.Pointer) item.Content = l.Was;
+                    }
+                }
+            }
+
+            public static void Dash_Prefix(out List<Lent> __state)
+            {
+                __state = null;
+                if (Readers.Dash.Content == null) return;
+                try { __state = Lend(Readers.Dash); }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.dash", e); }
+            }
+
+            public static Exception Lend_Finalizer(List<Lent> __state, Exception __exception)
+            {
+                try { Return(__state); }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.lend-return", e); }
+                return __exception;
+            }
+
+            public static void Step_Prefix(out List<Lent> __state)
+            {
+                __state = null;
+                if (Readers.NoEncounter.Content == null && Readers.HalfEncounter.Content == null) return;
+                try { __state = Lend(Readers.NoEncounter, Readers.HalfEncounter); }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.encounter", e); }
+            }
+
+            public static Exception Step_Finalizer(Last.Map.FootMonitoring __instance, List<Lent> __state, Exception __exception)
+            {
+                try { Return(__state, __state == null ? null : __instance?.duringTheMoveList); }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.encounter-return", e); }
+                return __exception;
+            }
+
+            const int NativeAlarm = 324, NativeGale = 325;
+
+            public static bool Preemptive_Prefix(Il2CppReferenceArray<OwnedCharacterData> targetDatum, Last.Battle.BattlePopPlug.PreeMptiveState preeMptiveState, int baseValue,
+                                                 Il2CppStructArray<int> preeMptiveFlags, bool isExceptAlarmEarrings, ref int __result)
+            {
+                int[] alarm = Readers.Alarm.Content, gale = Readers.Gale.Content;
+                int state = (int)preeMptiveState;
+                if (alarm == null && gale == null) return true;
+                try
+                {
+                    alarm ??= new[] { NativeAlarm };
+                    gale ??= new[] { NativeGale };
+                    var worn = new HashSet<int>();
+                    if (targetDatum != null)
+                        foreach (var c in targetDatum)
+                        {
+                            var equipment = c?.EquipmentData;
+                            if (equipment == null) continue;
+                            foreach (var it in equipment.Values) if (it != null) worn.Add(it.ContentId);
+                        }
+                    __result = baseValue;
+                    if (!isExceptAlarmEarrings && alarm.Any(worn.Contains) && (state == 2 || state == 4))
+                    {
+                        __result = 0;
+                        return false;
+                    }
+                    if (gale.Any(worn.Contains) && preeMptiveFlags != null && preeMptiveFlags.Length >= 2 && preeMptiveFlags[1] == 1)
+                    {
+                        if (state == 0) __result = Math.Max(baseValue - 13, 0);
+                        else if (state == 1) __result = Math.Min(baseValue + 13, 100);
+                    }
+                    return false;
+                }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.preemptive", e); return true; }
+            }
+
+            public static void SuperBall_Postfix(Serial.FF6.Calc.UniqueUpdateParameterProvider __instance, ref bool __result)
+            {
+                var content = Readers.SuperBall.Content;
+                if (content == null) return;
+                try
+                {
+                    var item = __instance?.item;
+                    __result = item != null && content.Contains(item.ContentId);
+                }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.super-ball", e); }
+            }
+
+            public sealed class SuperBallSwap
+            {
+                public OwnedItemData Item;
+                public Last.Data.Master.Item Master;
+                public bool Cleared;
+            }
+
+            public static void SuperBallUpdate_Prefix(Serial.FF6.Calc.UniqueUpdateParameterProvider __instance, out SuperBallSwap __state)
+            {
+                __state = null;
+                var content = Readers.SuperBall.Content;
+                if (content == null || __instance == null) return;
+                try
+                {
+                    var item = __instance.item;
+                    if (item == null) return;
+                    bool native = item.Item != null && item.Item.Id == Readers.SuperBallItemId;
+                    bool want = content.Contains(item.ContentId);
+                    if (native == want) return;
+                    if (native)
+                    {
+                        __state = new SuperBallSwap { Item = item, Cleared = true };
+                        __instance.item = null;
+                        return;
+                    }
+                    var master = Last.Data.Master.MasterManager.Instance?.GetData<Last.Data.Master.Item>(Readers.SuperBallItemId);
+                    if (master == null) return;
+                    __state = new SuperBallSwap { Item = item, Master = item.Item };
+                    item.Item = master;
+                }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.super-ball-update", e); }
+            }
+
+            public static Exception SuperBallUpdate_Finalizer(Serial.FF6.Calc.UniqueUpdateParameterProvider __instance, SuperBallSwap __state, Exception __exception)
+            {
+                if (__state == null) return __exception;
+                try
+                {
+                    if (__state.Cleared) __instance.item = __state.Item;
+                    else __state.Item.Item = __state.Master;
+                }
+                catch (Exception e) { Hooks.WarnOnce("item-tables.super-ball-restore", e); }
+                return __exception;
             }
         }
     }
