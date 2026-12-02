@@ -49,6 +49,7 @@ namespace PrKit.Ff6
         public static Action<BattleUnitData, SnesStatusClock> Configure;
 
         const float Fire = 1e9f;
+        const string CadenceKey = "pr.ff6.snes-status-cadence.v1";
         public const int SleepType = 7, StopType = 17, ReflectType = 413, FreezeType = 603, DoomType = 404, JumpType = 420;
         static readonly Dictionary<IntPtr, SnesStatusClock> clocks = new Dictionary<IntPtr, SnesStatusClock>();
         static readonly SnesStatusRound round = new SnesStatusRound();
@@ -74,7 +75,36 @@ namespace PrKit.Ff6
             Hook(h, typeof(BattleUtility), "GetConditionDurationTime", null, nameof(Duration_Postfix));
             Hook(h, typeof(DoomConditionFunction), "Update", nameof(Doom_Prefix), null);
             Hook(h, typeof(Serial.FF6.Battle.AddConditionFunctionSerial), "CheckForceMissCondition", null, nameof(TryStatus_Postfix));
+            var domain = AppDomain.CurrentDomain;
+            lock (domain)
+            {
+                Func<BattleUnitData, bool> owner = ClaimsCadence;
+                if (domain.GetData(CadenceKey) is Func<BattleUnitData, bool> previous)
+                    owner = unit => previous(unit) || ClaimsCadence(unit);
+                domain.SetData(CadenceKey, owner);
+            }
             Kit.Info(Tag + " status ticks: the SNES's status clock hooked (Regen/Sap/Poison, Stop/Sleep/Reflect/Freeze, Condemned)");
+        }
+
+        internal static bool OwnsCadence(BattleUnitData unit) =>
+            AppDomain.CurrentDomain.GetData(CadenceKey) is Func<BattleUnitData, bool> owns && owns(unit);
+
+        static bool ClaimsCadence(BattleUnitData unit)
+        {
+            if (!Active) return false;
+            if (Find(unit) != null) return true;
+            // Poison caches an interval at status startup, which can precede the first controller update.
+            var battle = BattlePlugManager.Instance();
+            if (battle == null || !battle.IsBattle()) return false;
+            var party = battle.GetPlayerUnits();
+            if (party != null)
+                for (int i = 0; i < party.Length && i < SnesStatusClock.PartySlots; i++)
+                    if (party[i]?.Pointer == unit.Pointer) return true;
+            var foes = battle.GetEnemyUnits();
+            if (foes != null)
+                for (int i = 0; i < foes.Length && i < SnesStatusClock.Fighters - SnesStatusClock.PartySlots; i++)
+                    if (foes[i]?.Pointer == unit.Pointer) return true;
+            return false;
         }
 
         static void Hook(Harmony h, Type t, string method, string prefix, string postfix)

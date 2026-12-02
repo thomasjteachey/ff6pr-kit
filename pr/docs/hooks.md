@@ -100,6 +100,20 @@ Manual player selection opens the battle command UI and submits the UI's acts th
 
 The callback reports a submission attempt. The normal branch delegates the follow-up to the one-argument `SetBattleActData`. In a dual-wield sequence the executor can insert a weapon follow-up before a pending interrupt, or decline the submission if that interrupt is missing. Later, `InitPrepareState` selects an act from the queue and sets `InStagingBattleActData` before it calls act creation.
 
+### FF6 periodic status effects
+
+`StatusTickHooks.RegisterDamage` receives the condition instance, a Poison flag (false for Sap), and the game's amount. Poison reads rate type 1 inside `GeneratePoisonDamage`. The ability's standard-value mode uses its added hit rate as a flat amount, a percentage of current HP, or a divisor of maximum HP. The generator then applies Poison's elemental response, updates HP, and creates the popup. Sap reads rate type 4 inside `GenerateSlipDamageTo` and applies the result as HP damage.
+
+`RegisterRegen` receives the unit and the current `healValue` at `GenerateRegeneHeal`. The native amount for Regen (rate type 3) and Sap starts with maximum HP times the unit's Vitality for party members or level for monsters, divided by 1,000. Both use a 90–110% roll. Sap halves the base amount. The rate calculation clamps to 1–255 for Regen or 1–127 for Sap and rounds down. Regen computes its rate and applies any native doubling in `Update` before checking for a tick. The hook runs at delivery. FF6 still handles Zombie inversion, the HP limit, and the popup.
+
+`RegisterInterval` receives the unit, the native interval kind, and seconds from `BattleUtility.CalcATBProgressCycleForVital`. Kind 1 is Poison, whose condition caches the threshold on application and recalculates it after each tick. Kind 2 is shared by Regen and Sap, which read it in their updates. Native ATB starts each effect at half the interval. The Regen method `CalcGenerateRegeneCycle` has no direct callers in the verified FF6 build. Gradual petrification and the stop-and-damage condition use other kinds.
+
+Each site installs independently. Return null to keep the incoming value. The first valid answer in descending priority wins, with ties in registration order. Zero is an amount and intervals must be positive and finite. A failed callback leaves the incoming value available to the next policy.
+
+On SNES, the status clock queues command `0x22` at C2/5B4F. The command at C2/500B uses `min(255, floor(MaxHP * Stamina / 1024) + 2)` as its power before damage or healing resolution. Poison damage grows through a separate counter. At normal speed the clock schedules Regen or Sap every 512 frames and Poison every 1,024 frames, with a randomized starting step and changes for Haste, Slow and Stop.
+
+In Pixel Remaster, the kit advances the SNES clock at `BattleConditionController.Update`, then sets the Regen, Sap, and Poison counters before their native threshold tests for units in its four party and six enemy slots. The clock owns cadence for those units, including when an interval policy comes from another source-built plugin. Amount policies still run at native delivery. Outside those slots or with the SNES clock inactive, the native interval policy applies.
+
 ### FF6 map transition requests
 
 `MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
