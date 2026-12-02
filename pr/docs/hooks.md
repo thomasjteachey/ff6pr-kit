@@ -136,6 +136,16 @@ The first time the kit sees a unit it records the list as the baseline without r
 
 Source-built copies share one installation through a subscription delegate that uses only BCL, Harmony, and game types. A required hook that fails to install makes the registration return false and leaves the native method in place.
 
+### FF6 battle opening
+
+`BattleOpening.RegisterType` chooses a battle's encounter type, and `RegisterGauges` sets the starting ATB gauges. Both use FF6's opening order, verified in game:
+
+1. `BattlePlugManager.Init` makes a new `BattlePopPlug` whose cached type (`fixedPreeMptiveState`) is `Non`.
+2. `BattleProgressATB.Init` zeroes every gauge in `AddGaugeStatus` and calls `SetPreeMptive`. Its `BattlePopPlug.Calculation` rolls the type while the cache is `Non`. `GetWeight` multiplies the monster party's six pattern flags by the `HIGH_WALKING_*` or `LOW_WALKING_*` constants, chosen by comparing average levels. It zeroes side attack for a lone party member (except party 470) and pincer for a lone monster, and lets `PassiveContentManagement` (relics) adjust each weight. `CommonUtility.GetRandWeight` then picks the type, and the result is cached. `SetPreeMptive` gives each unit a random gauge from `ACCUMULATION_ATB_<type>` or `ENEMY_ACCUMULATION_ATB_<type>`. A 0,0 range leaves the gauge as it is.
+3. `BattleController.InitBattleFormation` reads the cache through `Calculation`, forces a side attack for battle flag 27, and calls `SetPreeMptive` again. That call reads the cache once more and sets the gauges for the last time. The formation then turns for a back attack, pincer, or side attack.
+
+A type policy runs in a `Calculation` prefix while the roll is pending. The highest-priority non-null answer is written to the cache, and the native method returns it without rolling. Battle flag 27 still applies afterwards. `TypeDecidedBy` names the deciding policy, or `native`. A gauge policy runs once per battle, after the `SetPreeMptive` inside `InitBattleFormation`, and receives the type, the units, and each unit's current gauge. `Set` takes a 0-100 value. A unit keeps the value from the highest-priority policy that set it. Units no policy sets keep the native range. `BattlePopPlug.ChangeState` and `GetResult` share their code with unrelated accessors, so the kit reads and writes the field and does not patch them. A required hook that fails to install makes the registration return false and leaves the native opening in place.
+
 ### FF6 map transition requests
 
 `MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
