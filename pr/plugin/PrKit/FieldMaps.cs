@@ -36,6 +36,8 @@ namespace PrKit
         static bool scenesWork;          // the scene manager's lists have held a field map in this game
         static bool searching;           // fell back to the search (the lists never had it)
         static float nextSearch;
+        static bool loadingMap;
+        static int activeRevision, lastActiveMap, lastActiveObject;
 
         // how many times a different field map object came (a map load that made a new one, the field
         // after the title): callers that keep per-field state can compare it
@@ -65,13 +67,27 @@ namespace PrKit
         {
             get
             {
-                if (Current == null) return null;
                 var manager = Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>();
                 var state = manager?.GetCurrentState();
-                if (state is SubSceneManagerMainGame.State.Init or SubSceneManagerMainGame.State.ChangeMap or
-                    SubSceneManagerMainGame.State.FieldReady) return null;
+                if (state is SubSceneManagerMainGame.State.Init or SubSceneManagerMainGame.State.ChangeMap)
+                {
+                    loadingMap = true;
+                    return null;
+                }
+                if (state == SubSceneManagerMainGame.State.FieldReady || Current == null) return null;
                 int map = UserDataManager.Instance()?.CurrentMapId ?? 0;
-                return map > 0 ? new ActiveField(map, Changes) : null;
+                if (map <= 0) return null;
+
+                // A round trip between samples can rebuild a map inside the same FieldMap object.
+                // A battle or menu can hide that object without starting a new map load.
+                if (loadingMap || map != lastActiveMap || Changes != lastActiveObject)
+                {
+                    activeRevision++;
+                    loadingMap = false;
+                    lastActiveMap = map;
+                    lastActiveObject = Changes;
+                }
+                return new ActiveField(map, activeRevision);
             }
         }
 
