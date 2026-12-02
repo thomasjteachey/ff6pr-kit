@@ -65,3 +65,9 @@ Call `BattleLifecycle.Update()` once from the mod's runner, before features that
 `ScriptedEncounters.Register` installs one dispatcher across source-built mods. Each policy receives the command kind and a read-only snapshot of the party slots. `Encount` exposes up to four slots and `EncountBoss` exposes one. Return `null` to abstain or return the same number of slots and an optional completion callback. The highest-priority applicable policy owns the whole list. Equal priorities use registration order.
 
 The game reads the selected party IDs and returns its usual interpreter result. The finalizer restores the original slots in the captured array. The completion callback runs after restoration when the native command ran and returned normally. Worlds Collide uses it to remember encounter origins and location rules.
+
+### Save roster readiness
+
+`SaveRoster.Current` reports a populated owned roster on an active field outside battle. Call `SaveRoster.Install` during FF6 plugin startup to track native save reads and map restoration. Each read that reaches restoration advances `RestoreRevision` once, including repeated loads of the same slot. A fresh game can also expose a ready roster. Installation failure leaves the active-field and populated-roster checks available.
+
+Use this snapshot for roster repairs and keep early load hooks for work the game needs before deserialization, such as seed selection. Consumers retain their own retry cadence and script guards.
