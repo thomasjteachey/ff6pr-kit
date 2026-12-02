@@ -34,8 +34,47 @@ static class Program
         Test("SNES status clock: a mod's add filter and step kind (BC's junctions)", StatusClockHooks);
         Test("self-tests: found by name, selected", SelfTestsChecks.Discovery);
         Test("self-tests: run on a fake clock (waits, timeouts, errors, fixtures)", SelfTestsChecks.Running);
+        Test("battle calcs: base, multipliers, override and clamp in order", BattleCalcPhases);
         Console.WriteLine($"\n{passes} passed, {failures} failed");
         return failures;
+    }
+
+    // PrKit/Ff6/BattleCalcRules.cs: the phase order BattleCalcs applies to one calculator result
+    static void BattleCalcPhases()
+    {
+        var none = new List<(string, Func<int, int?>)>();
+        var noF = new List<(string, Func<int, double?>)>();
+        var noO = new List<(string, Func<int, (int, int)?>)>();
+        var noC = new List<(string, Func<int, (int, int)?>)>();
+        const int Hit = 0, Miss = 2, Recovery = 4;
+        var c = PrKit.Ff6.BattleCalcRules.Compose(500, Hit, none, noF, noO, noC);
+        Eq(false, c.Changed, "every policy absent: native stands");
+        c = PrKit.Ff6.BattleCalcRules.Compose(500, Hit, none,
+            new List<(string, Func<int, double?>)> { ("a", v => null), ("b", v => 1.0) }, noO, noC);
+        Eq(false, c.Changed, "abstaining and x1 multipliers: native stands");
+        // base, then the product rounded once (500 x 1.5 x 0.75 = 562.5 -> 562, half to even), then the clamp
+        c = PrKit.Ff6.BattleCalcRules.Compose(400, Hit,
+            new List<(string, Func<int, int?>)> { ("high", v => 500), ("low", v => 1) },
+            new List<(string, Func<int, double?>)> { ("x1.5", v => v == 500 ? 1.5 : 9), ("x0.75", v => 0.75), ("bad", v => double.NaN) }, noO, noC);
+        Eq((true, 562, "high", 1.125), (c.Changed, c.Value, c.Base, c.Factor), "base then one product");
+        // a positive hit stays at least 1 and nothing passes 9999 unless a clamp policy says so
+        c = PrKit.Ff6.BattleCalcRules.Compose(10, Hit, none, new List<(string, Func<int, double?>)> { ("tiny", v => 0.01) }, noO, noC);
+        Eq(1, c.Value, "a landing hit keeps 1");
+        c = PrKit.Ff6.BattleCalcRules.Compose(9000, Recovery, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO, noC);
+        Eq(9999, c.Value, "capped at 9999");
+        c = PrKit.Ff6.BattleCalcRules.Compose(9000, Hit, none, new List<(string, Func<int, double?>)> { ("big", v => 3) }, noO,
+            new List<(string, Func<int, (int, int)?>)> { ("none", v => null), ("mp", v => (0, 999)), ("later", v => (0, 5)) });
+        Eq(999, c.Value, "the first clamp answer");
+        // the override sees the multiplied value; a miss keeps 0; a throwing policy abstains
+        int seen = -1;
+        var errors = new List<string>();
+        c = PrKit.Ff6.BattleCalcRules.Compose(100, Recovery, none, new List<(string, Func<int, double?>)> { ("x2", v => 2) },
+            new List<(string, Func<int, (int, int)?>)> { ("throws", v => throw new Exception("x")), ("miss", v => { seen = v; return (0, Miss); }), ("never", v => (7, Hit)) },
+            noC, (n, e) => errors.Add(n));
+        Eq((200, 0, Miss, "miss", "throws"), (seen, c.Value, c.HitType, c.Override, string.Join(",", errors)), "override after multipliers");
+        c = PrKit.Ff6.BattleCalcRules.Compose(100, Hit, none, noF,
+            new List<(string, Func<int, (int, int)?>)> { ("same", v => (100, PrKit.Ff6.BattleCalcRules.Keep)) }, noC);
+        Eq((false, "same"), (c.Changed, c.Override), "an override that matches the native value writes nothing");
     }
 
     static void Test(string name, Action body)

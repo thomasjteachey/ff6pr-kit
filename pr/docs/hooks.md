@@ -180,6 +180,42 @@ Do not patch a method that takes a struct such as `KeyValuePair<EquipSlotType, O
 
 The highest-priority claim on a table owns it, and equal priorities keep registration order. Other claims report `Yielded`. Every write is checked against the native contents read before the first write, so a new owner never has to match an earlier owner's values. `Release` hands the table to the next claim or restores the native contents, and a released constant's hook abstains. `State` returns one claim's state and `Report` lists every claim. Source-built copies share one engine through an AppDomain command delegate that passes only BCL and Harmony types. A reader hook that fails to install reports `Failed` and leaves the game's own check in place.
 
+### FF6 battle calculator policies
+
+`BattleCalcs` composes mod policies on the results of `CalcControllerProvider`'s physical, magic, and recovery calculators. A battle function's `Calc` sets the attacker, target, ability, and item on the calculator, then calls a site through `ICalcControllerProvider` and keeps the returned `ICalcResult`. The function's `UpdateParameter` applies that result to HP or MP later. Each site runs `CalcExecuteFF6.PhysicalExecution` or `MagicExecution`, then `ExchangeValueForCondition`, then builds the `CalcResult`. `RecoveryExection` only calls `MagicExecution`. The execution methods keep the number within ±9999. The sites have no direct callers, and none shares its code with another method.
+
+| Site | Native method | `Argument` |
+| --- | --- | --- |
+| `Fight` | `GetFightStatus` | 0 |
+| `Magic` | `GetMagicStatus` | `standardValue`, which is 0 for spells because the ability carries the power |
+| `FixedBaseMagic` | `GetFixedBaseValueMagicStatus(int)` | base value |
+| `Recovery` | `GetRecoveryStatus` | 0 |
+| `FixedBaseRecovery` | `GetFixedBaseValueRecoveryStatus(int)` | base value |
+| `FixedRecovery` | `GetFixedRecoveryStatus()` | 0 |
+| `FixedRecoveryShare` | `GetFixedRecoveryStatus(int)` | denominator |
+| `FixedResultRecovery` | `GetFixedResultValueRecoveryStatus(int)` | value |
+
+One postfix per site at `Priority.First` runs the policy phases in this order:
+
+1. **Base.** `RegisterBase` replaces the native value. The first answer in descending priority wins.
+2. **Multipliers.** Every `RegisterMultiplier` factor joins one product. The kit applies it once to the base value and rounds half to even, so registration order does not change the value. Negative or non-finite factors are ignored.
+3. **Override.** `RegisterOverride` sets the value after the multipliers, and optionally the hit type. The first answer in descending priority wins.
+4. **Clamp.** The clamp runs only when a phase changed the value or hit type. The first `RegisterClamp` answer gives the limits. Without one, a positive native value that still lands (Hit, Critical, Recovery, MPHit, MPRecovery, HpAbs, or MpAbs) stays at least 1, and no value passes 9999.
+
+`Observe` runs in a second postfix at `Priority.Last`, after every other postfix on the site. It reports the native value and hit type, the final value and hit type read from the result, the product of the multipliers, and the names of the winning base and override policies.
+
+Policies receive the site, its argument, the native value and hit type, and the current value: the native value for base policies, the base value for multipliers, and the multiplied value for overrides and clamps. Return null to abstain. Equal priorities use registration order. A policy that throws abstains and logs once. When no phase changes the result, the kit writes nothing and the native result stands. A hook that fails to install makes the registration return false and leaves the native methods in place. Source-built copies share one installation through a subscription delegate that uses only BCL, Harmony, and game types.
+
+Postfixes outside `BattleCalcs` at normal priority run after the policy phases and before the observers, and they still own their changes. In BNW these include the Blitz and Bushido row rule, X-Fight criticals, weapon effects, Chakra, and Mindblow. WC's Atma rule for `-saw` and the kit's `SnesRelicPenalties` are the same kind.
+
+These calculator paths are not covered:
+
+- `GetThrowStatus`, `GetUniqueStatus`, `GetStealStatus`, `GetFixedStatus`, `GetHolyWaterValue`, and `GetAddConditionStatus`.
+- `Serial.FF6.Calc.UniqueUpdateParameterProvider.HitCalc` and its `HitCalc*` helpers, which build `CalcResult` objects themselves, for example for Gil Toss and steals.
+- Function-level hooks around the calculator, such as `BattleFunction2.HitCalc` for Jump landings, `BattleFunction23.HitCalc` for Mug, and `Calc` on `BaseValueFixedHP*Function`, `ResultValueFixedHPRecoveryFunction`, and `MagicFunction`.
+- Inputs read during the calculation, such as `ConfirmedMagic`, resistance tables, and the `CalcExecuteCorrection` getters for accessories, Hawk Eye, and dice. They change the native value before the base phase.
+- `ExchangeValueForEquipment`, and periodic damage and healing, which `StatusTickHooks` covers.
+
 ### FF6 map transition requests
 
 `MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
