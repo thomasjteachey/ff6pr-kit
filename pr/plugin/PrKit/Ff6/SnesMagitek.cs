@@ -21,26 +21,14 @@ namespace PrKit.Ff6
         {
             if (patched) return;
             patched = true;
-            var t = typeof(Serial.FF6.Management.CommandAvailableData);
-            int n = 0;
-            foreach (var (name, post) in new[] { ("IsCommandRelease", nameof(Release_Postfix)), ("IsAvailable", nameof(Available_Postfix)) })
-                if (Hooks.Patch(h, t, name, typeof(SnesMagitek), postfix: post)) n++;
+            int n = SnesCommandAvailability.RegisterRelease(h, ChooseAvailability) ? 1 : 0;
+            if (SnesCommandAvailability.Register(h, ChooseAvailability)) n++;
             Kit.Info($"{Tag} MagiTek as a command: {n} of 2 command checks hooked");
         }
 
-        static bool Allow(Last.Data.User.OwnedCharacterData who, Last.Data.Master.Command command) =>
-            command != null && command.Id == Command && who != null && Dealt(who.characterStatusId);
-
-        public static void Release_Postfix(Last.Data.User.OwnedCharacterData targetData, Last.Data.Master.Command command, ref bool __result)
-        {
-            try { if (!__result && Allow(targetData, command)) __result = true; }
-            catch (Exception e) { Hooks.WarnOnce("kit-magitek-release", e); }
-        }
-
-        public static void Available_Postfix(Last.Data.User.OwnedCharacterData targetData, Last.Data.Master.Command command, ref bool __result)
-        {
-            try { if (!__result && Allow(targetData, command)) __result = true; }
-            catch (Exception e) { Hooks.WarnOnce("kit-magitek-available", e); }
-        }
+        static bool? ChooseAvailability(CommandUse check) =>
+            check.Command.Id == Command && check.Character != null && Dealt(check.Character.characterStatusId)
+                ? true
+                : null;
     }
 }

@@ -30,18 +30,13 @@ namespace PrKit.Ff6
 
         public static void Apply(Harmony h, bool ownTriggers)
         {
-            Hooks.Patch(h, typeof(Serial.FF6.Management.CommandAvailableData), "IsAvailable", typeof(SnesRages),
-                        postfix: nameof(Available_Postfix));
+            SnesCommandAvailability.Register(h, ChooseAvailability);
             if (ownTriggers)
                 Hooks.Patch(h, typeof(BattleAddExpPlug), "GetExp", typeof(SnesRages),
                             prefix: nameof(Exp_Prefix), postfix: nameof(Exp_Postfix));
         }
 
-        public static void Available_Postfix(Command command, ref bool __result)
-        {
-            try { if (__result && command != null && command.Id == Leap && NoLeap()) __result = false; }
-            catch (Exception e) { Warn("no-leap", e); }
-        }
+        static bool? ChooseAvailability(CommandUse check) => check.Command.Id == Leap && NoLeap() ? false : null;
 
         public static void BattleStart(IEnumerable<int> monsters)
         {

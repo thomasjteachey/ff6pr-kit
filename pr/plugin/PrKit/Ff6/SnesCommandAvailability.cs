@@ -13,44 +13,59 @@ namespace PrKit.Ff6
 
     public static class SnesCommandAvailability
     {
-        const string ServiceKey = "pr.ff6.command-usability.v1";
-        static readonly List<(int Priority, UsePolicy Decide)> policies = new List<(int, UsePolicy)>();
-        static readonly HashSet<Func<CommandUse, bool?>> registered = new HashSet<Func<CommandUse, bool?>>();
+        static readonly List<(int Priority, UsePolicy Decide)> usability = new List<(int, UsePolicy)>();
+        static readonly List<(int Priority, UsePolicy Decide)> release = new List<(int, UsePolicy)>();
+        static readonly HashSet<(string Check, Func<CommandUse, bool?> Decide)> registered =
+            new HashSet<(string, Func<CommandUse, bool?>)>();
 
         // The highest priority policy to return a decision owns the result. At equal priority,
         // an explicit denial wins. Each policy sees the same result from the engine.
-        public static bool Register(Harmony h, Func<CommandUse, bool?> decide, int priority = 0)
+        public static bool Register(Harmony h, Func<CommandUse, bool?> decide, int priority = 0) =>
+            RegisterCheck(h, "usability", "IsAvailable", nameof(AfterCheck), usability, decide, priority,
+                new[] { typeof(OwnedCharacterData), typeof(Command),
+                    typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedCharacterData>),
+                    typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedItemData>) });
+
+        public static bool RegisterRelease(Harmony h, Func<CommandUse, bool?> decide, int priority = 0) =>
+            RegisterCheck(h, "release", "IsCommandRelease", nameof(AfterRelease), release, decide, priority,
+                new[] { typeof(OwnedCharacterData), typeof(Command) });
+
+        static bool RegisterCheck(Harmony h, string check, string method, string postfix,
+            List<(int Priority, UsePolicy Decide)> policies, Func<CommandUse, bool?> decide, int priority, Type[] args)
         {
             if (decide == null) throw new ArgumentNullException(nameof(decide));
+            string key = $"pr.ff6.command-{check}.v1";
             lock (AppDomain.CurrentDomain)
             {
-                if (AppDomain.CurrentDomain.GetData(ServiceKey) is not Action<UsePolicy, int> subscribe)
+                if (AppDomain.CurrentDomain.GetData(key) is not Action<UsePolicy, int> subscribe)
                 {
-                    var report = new HookGroup(h, typeof(SnesCommandAvailability), "FF6 command usability")
-                        .Add(typeof(CommandAvailableData), "IsAvailable", postfix: nameof(AfterCheck),
-                            args: new[] { typeof(OwnedCharacterData), typeof(Command),
-                                typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedCharacterData>),
-                                typeof(Il2CppSystem.Collections.Generic.IEnumerable<OwnedItemData>) })
+                    var report = new HookGroup(h, typeof(SnesCommandAvailability), $"FF6 command {check}")
+                        .Add(typeof(CommandAvailableData), method, postfix: postfix, args: args)
                         .Apply();
                     if (!report.Success) return false;
-                    subscribe = Subscribe;
-                    AppDomain.CurrentDomain.SetData(ServiceKey, subscribe);
+                    subscribe = (policy, rank) =>
+                    {
+                        int index = policies.FindIndex(p => p.Priority < rank);
+                        policies.Insert(index < 0 ? policies.Count : index, (rank, policy));
+                    };
+                    AppDomain.CurrentDomain.SetData(key, subscribe);
                 }
-                if (registered.Add(decide))
+                if (registered.Add((check, decide)))
                     subscribe((character, command, available) => decide(new CommandUse(character, command, available)), priority);
                 return true;
             }
         }
 
-        static void Subscribe(UsePolicy decide, int priority)
-        {
-            int index = policies.FindIndex(p => p.Priority < priority);
-            policies.Insert(index < 0 ? policies.Count : index, (priority, decide));
-        }
+        public static void AfterCheck(CommandAvailableData __instance, OwnedCharacterData __0, Command __1, ref bool __result) =>
+            Apply(usability, __instance, __0, __1, ref __result);
 
-        public static void AfterCheck(CommandAvailableData __instance, OwnedCharacterData __0, Command __1, ref bool __result)
+        public static void AfterRelease(CommandAvailableData __instance, OwnedCharacterData __0, Command __1, ref bool __result) =>
+            Apply(release, __instance, __0, __1, ref __result);
+
+        static void Apply(List<(int Priority, UsePolicy Decide)> policies, CommandAvailableData instance,
+            OwnedCharacterData character, Command command, ref bool result)
         {
-            if (__1 == null || !Hooks.IsA<CommandAvailableData>(__instance)) return;
+            if (command == null || !Hooks.IsA<CommandAvailableData>(instance)) return;
             int winner = 0;
             bool? decision = null;
             foreach (var policy in policies)
@@ -58,14 +73,14 @@ namespace PrKit.Ff6
                 if (decision.HasValue && policy.Priority < winner) break;
                 try
                 {
-                    var answer = policy.Decide(__0, __1, __result);
+                    var answer = policy.Decide(character, command, result);
                     if (!answer.HasValue) continue;
                     if (decision == null || answer == false) decision = answer;
                     winner = policy.Priority;
                 }
                 catch (Exception e) { Hooks.WarnOnce("CommandAvailability." + policy.Decide.Method.Name, e); }
             }
-            if (decision.HasValue) __result = decision.Value;
+            if (decision.HasValue) result = decision.Value;
         }
     }
 }

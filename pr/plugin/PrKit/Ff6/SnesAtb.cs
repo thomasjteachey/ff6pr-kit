@@ -57,10 +57,9 @@ namespace PrKit.Ff6
                 Kit.Info(Tag + " ATB: the SNES's fill rates hooked (the game's chants left alone)");
                 return;
             }
-            var chant = AccessTools.Method(typeof(BattleProgressATBFF6), "GetChantingTime");
-            if (chant == null) throw new MissingMethodException("BattleProgressATBFF6.GetChantingTime");
-            h.Patch(chant, postfix: new HarmonyMethod(typeof(SnesAtb), nameof(Chanting_Postfix)));
-            Kit.Info(Tag + " ATB: the SNES's fill rates and Jump's air time hooked");
+            if (AtbDisplayHooks.PatchChant(h, typeof(SnesAtb), nameof(Chanting_Postfix)))
+                Kit.Info(Tag + " ATB: the SNES's fill rates and Jump's air time hooked");
+            else Kit.Warn(Tag + " ATB: keeping the game's chant durations");
         }
 
         // the ATB's multipliers (normal, Haste, Slow) and the monsters' battle-speed term: vanilla's by default
