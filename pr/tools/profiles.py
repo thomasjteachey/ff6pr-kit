@@ -17,11 +17,7 @@ class Profile:
     rom = None
     rage_odds = (50, 50)  # vanilla: each Rage attack half the time
     rename_all = False    # True: use the mod's names everywhere; False: only names/text the mod changed
-    spell_bank_only = False  # True: espers teach nothing in battle (learn rate 0); spells come from
-                             # the plugin's SP bank instead (mod c2.asm "Remove learning spells")
     fixed_spell_heals = {}  # SNES effect id -> HP per point of spell power, for spells with the healing flag
-    esper_learning = "snes"  # "snes": an esper's 5 (rate, spell) pairs, the PR's learn rate = the SNES
-                             # rate (Ramuh Bolt x10 = 10); "mod": the mod's 3 (SP cost, spell) pairs
     monster_names = False  # True: the mod's monster names onto the PR's (tools/port_names.py; with
                            # rename_all every monster's, else only those the mod renamed)
     character_names = False  # True: the mod's names for the 14 characters onto MSG_CHAR_NAME_01..14, for those
@@ -49,6 +45,12 @@ class Profile:
 
     def esper_descriptions(self):
         return None
+
+    def esper_spell_rates(self, raw):
+        """Yield (spell slot, PR learn rate) pairs from one Esper record."""
+        for rate, spell in zip(raw[0:10:2], raw[1:10:2]):
+            if rate and spell != 0xff:
+                yield spell, rate
 
     def extra_data(self, rom):
         """Mod-specific data exported for a plugin (mod_data.json etc.), or None."""

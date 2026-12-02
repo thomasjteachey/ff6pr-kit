@@ -572,20 +572,11 @@ class LearningPorter:
         # Esper spells (type 2): one pool of row ids, refilled with the mod's lists.
         pool = sorted(i for (t, j), ids in rows.items() if t == "2" for i in ids)
         entries = []
-        point_cost = getattr(self.sp.profile, "esper_learning", "snes") == "point_cost"
         for e, raw in enumerate(self.mod.table(*S.ESPERS)):
             esper_content = M.esper_content(e)
             if esper_content is None:
                 continue
-            for j in ((0, 2, 4) if point_cost else (0, 2, 4, 6, 8)):
-                first, spell = raw[j], raw[j + 1]
-                if spell == 0xff or not first:
-                    continue
-                if point_cost:
-                    # mod: an SP cost; no learning from battles, only the SP bank (rate 0 = no progress)
-                    rate = 0 if self.sp.profile.spell_bank_only else max(1, round(100 / first))
-                else:
-                    rate = first                                  # the SNES learn rate (x1..x20)
+            for spell, rate in self.sp.profile.esper_spell_rates(raw):
                 entries.append((esper_content, rate, self.content_for_spell(spell)))
         while len(pool) < len(entries):
             pool.append(self.new_row(pool[0]))                    # WC's espers can teach 5 spells each
