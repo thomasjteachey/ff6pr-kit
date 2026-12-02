@@ -61,14 +61,16 @@ namespace PrKit
 
         public static Last.Map.FieldController Controller => Current?.fieldController;
 
+        internal static SubSceneManagerMainGame.State? MainGameState =>
+            Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>()?.GetCurrentState();
+
         // The field can stay active while the map controller's resources are being exchanged.
         // Wait out those states before exposing the map to callers that use its coordinates.
         public static ActiveField? Active
         {
             get
             {
-                var manager = Last.Management.SceneManager.Instance?.GetCurrentSubSceneManager()?.TryCast<SubSceneManagerMainGame>();
-                var state = manager?.GetCurrentState();
+                var state = MainGameState;
                 if (state is SubSceneManagerMainGame.State.Init or SubSceneManagerMainGame.State.ChangeMap)
                 {
                     loadingMap = true;
