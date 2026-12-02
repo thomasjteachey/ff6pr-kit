@@ -89,9 +89,7 @@ namespace PrKit.Ff6
             var create = AccessTools.Method(typeof(InstantiateManager), "Create");
             if (create != null) h.Patch(create, postfix: new HarmonyMethod(typeof(SnesAiHost), nameof(Create_Postfix)));
             // what hits a monster (the mod's counter rules: was it a counterattack, did it take MP): the act as it starts
-            var provider = Hooks.TypeByName("Serial.FF6.Calc.FunctionProvider");
-            var act = provider == null ? null : AccessTools.Method(provider, "CreateActFunction");
-            if (act != null) h.Patch(act, prefix: new HarmonyMethod(typeof(SnesAiHost), nameof(Act_Prefix)));
+            BattleActCreation.Observe(h, ObserveAct);
             // the mod's bosses: HP loss doesn't kill them, their script does (BattleConditionController.UpdateConditionHp
             // is where the PR turns 0 HP into death; it keeps monsters with its own "can't die" flag at 1 HP)
             updateConditionHp = AccessTools.Method(typeof(BattleConditionController), "UpdateConditionHp");
@@ -583,7 +581,7 @@ namespace PrKit.Ff6
         static int actsNoted;
         static readonly Dictionary<int, int> mpBefore = new Dictionary<int, int>();
 
-        public static void Act_Prefix(BattleActData battleActData)
+        static void ObserveAct(BattleActData battleActData)
         {
             if (!Active || battleActData == null) return;
             ActsSeen++;

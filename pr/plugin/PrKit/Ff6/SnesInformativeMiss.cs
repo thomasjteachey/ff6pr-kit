@@ -69,13 +69,11 @@ namespace PrKit.Ff6
                             args: new[] { typeof(BattleUnitData), typeof(int), typeof(bool), typeof(bool) })) n++;
             if (Hooks.Patch(h, typeof(ViewDamageEntity), "ViewMiss", typeof(SnesInformativeMiss), postfix: nameof(ViewMiss_Postfix))) n++;
             // a new act: the last one's sorts go (its popups are made during its own animation)
-            if (Hooks.Patch(h, typeof(Serial.FF6.Calc.FunctionProvider), "CreateActFunction", typeof(SnesInformativeMiss), prefix: nameof(Act_Prefix))) n++;
+            if (BattleActCreation.Observe(h, _ => kinds.Clear())) n++;
             Kit.Info($"{m.Tag} {m.Name}: {n} of 6 hooks (Null / Fail in place of Miss, English)");
         }
 
         // --- the status calc ------------------------------------------------------------------------------
-
-        public static void Act_Prefix() => kinds.Clear();
 
         public static void Calc_Prefix(CharacterParameterBase targetParameter)
         {

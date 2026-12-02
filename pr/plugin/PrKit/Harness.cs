@@ -1282,10 +1282,14 @@ namespace PrKit
 
         static void HookBattleLog(Harmony h)
         {
-            var provider = Hooks.TypeByName($"Serial.FF{(int)Game.Current}.Calc.FunctionProvider");
-            var act = provider == null ? null : AccessTools.Method(provider, "CreateActFunction");
-            if (act != null) Hooks.Patch(h, act, typeof(Harness), prefix: nameof(Act_Prefix));
-            else Kit.Info("[harness] no FunctionProvider.CreateActFunction in this game: no action log");
+            if (Game.Is(PrGame.FF6)) BattleActCreation.Observe(h, Act_Prefix);
+            else
+            {
+                var provider = Hooks.TypeByName($"Serial.FF{(int)Game.Current}.Calc.FunctionProvider");
+                var act = provider == null ? null : AccessTools.Method(provider, "CreateActFunction");
+                if (act != null) Hooks.Patch(h, act, typeof(Harness), prefix: nameof(Act_Prefix));
+                else Kit.Info("[harness] no FunctionProvider.CreateActFunction in this game: no action log");
+            }
             var atb = Hooks.TypeByName("Last.Battle.BattleProgressATB");
             var end = atb == null ? null : AccessTools.Method(atb, "ActExectionEndDelegate");
             if (end != null) Hooks.Patch(h, end, typeof(Harness), postfix: nameof(ActEnd_Postfix));
