@@ -114,6 +114,28 @@ On SNES, the status clock queues command `0x22` at C2/5B4F. The command at C2/50
 
 In Pixel Remaster, the kit advances the SNES clock at `BattleConditionController.Update`, then sets the Regen, Sap, and Poison counters before their native threshold tests for units in its four party and six enemy slots. The clock owns cadence for those units, including when an interval policy comes from another source-built plugin. Amount policies still run at native delivery. Outside those slots or with the SNES clock inactive, the native interval policy applies.
 
+### FF6 status attempts and changes
+
+`StatusChanges.RegisterForcedMiss` shares one postfix on FF6's `AddConditionFunctionSerial.CheckForceMissCondition`. It runs before other postfixes and gives every policy the attacker, the target, the condition, and the native answer. Return null to abstain, true to force a miss, or false to clear a native forced miss. The highest-priority decision wins. A forced miss wins at equal priority, and later policies at that priority are not asked. `AddConditionFunction.Calc`, `AddConditionMultiFunction.Calc`, and `AddConditionMultiExFunction.Calc` call this check.
+
+`ObserveAttempts` reports each condition considered by `AddConditionFunction.Calc` and `AddConditionMultiFunction.Calc`. For each condition the engine calls `CharacterParameterBase.IsAddable` first. A condition already in the list is refused unless its `overlapped_type` is 1, and the outcome is `AlreadyPresent`. The forced-miss check comes next and gives `ForcedMiss` with the winning policy name, `native`, or `unregistered` for a postfix outside the dispatcher. The function's `ResistanceConditionList` comes next unless the ability's content flags ignore resistance, and a value of 1 gives `Resisted`. A condition that passes these checks is `Landed` when the function's result hits, or when the multi-status function keeps it in `addConditions`. Otherwise it is `RolledOut`. When the single-status function takes the Undead override instead, the outcome is `Redirected`. `AddConditionMultiExFunction` uses `BattleUtility.IsAddable` and is not observed.
+
+`Observe` reports changes to a battle unit's `CurrentConditionList` as counts before and after, with `Entered` and `Left` for presence. The kit records the list on a boundary's entry and compares it when the outermost boundary for that unit returns:
+
+| Reason | Native boundary | How changes reach it |
+| --- | --- | --- |
+| `Attempt` | `AddConditionFunction.UpdateParameter`, `AddConditionMultiFunction.UpdateParameter` | A hit adds the condition when `IsAddable` allows it. Outside battle the function also calls `ConditionUtility.Conflict`. |
+| `Cure` | `RecoveryConditionFunction.UpdateParameter`, `RecoveryConditionMultiFunction.UpdateParameter` | Curing abilities and items. |
+| `Forced` | Both `InterruptAddCondition` and both `InterruptRemoveCondition` overloads | Mod and engine requests. An add skips the resistance list and the forced-miss check, then runs `ConflictCondition` and `CheckConditionFunction`. A remove calls the private `Remove`. |
+| `Triggered` | `BattleConditionController.Recovery(unit, untilType)`, `BattleConditionFunction.Recovery(untilType)`, and `NaturalRemove` with hits on record | The two `Recovery` calls end conditions whose `until_type` matches an action's event and reach `NaturalRemove`. A hit does not call them: it raises the function's `NumberOfExecutions`, and the next `UpdateCondtitonRecovery` removes an `until_type` 9 condition (hit or time, such as Sleep) once that count is above zero, or an `until_type` 8 condition once it reaches the ability's count. `Detail` holds the until type. |
+| `NaturalEnd` | `BattleConditionFunction.NaturalRemove` with no hits on record, outside a `Triggered` scope | `UpdateCondtitonRecovery` ends a condition by time or roll. `Detail` holds the condition's `until_type`. |
+| `BattleEnd` | `BattleConditionController.BattleEndRecoveryCondition` | Every unit's list is compared when it returns. |
+| `Unknown` | The sweep after `BattleConditionController.Update` | Any other writer, reported once per frame while battle time runs. |
+
+The first time the kit sees a unit it records the list as the baseline without reporting it, so the statuses a battle starts with are not reported. `BattleConditionController.Init` clears the records. Removal reasons come only from the boundary that made the change. Displacements by `ConflictCondition` inside a boundary carry that boundary's reason. Outside battle the observer is silent.
+
+Source-built copies share one installation through a subscription delegate that uses only BCL, Harmony, and game types. A required hook that fails to install makes the registration return false and leaves the native method in place.
+
 ### FF6 map transition requests
 
 `MapTransitions.Register` receives the current map ID, incoming `LoadData`, and fade and BGM arguments at `EventProcedure.EventGotoMap`. The incoming data includes the destination, entrance point and view type. Return null to let the request continue, or supply a new `LoadData` and the two arguments. Treat the incoming data as read-only.
