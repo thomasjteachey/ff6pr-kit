@@ -174,7 +174,7 @@ A cover policy runs in a `ProtectExtractTarget` postfix at `Priority.Last` for e
 
 A reflect observer runs in an `OverrideToReflectAct` postfix and receives the act, the reflecting unit, and the units the act bounced to.
 
-A Black Belt policy replaces only the 75% roll. A `Priority.First` prefix on `GetBlackBeltCounterAct` asks the policies only when the game would roll. Every policy is asked. The highest-priority answer wins, and a refusal wins a tie at equal priority. A yes builds the game's counter act, and a no returns none. When every policy abstains, the game rolls. `BlackBeltCounters.LastDecidedBy` names the deciding policy.
+A Black Belt policy replaces only the 75% roll. A `Priority.First` prefix on `GetBlackBeltCounterAct` asks the policies only when the game would roll. Every policy is asked. The highest-priority answer wins, and a refusal wins a tie at equal priority. A yes builds the game's counter act, and a no returns none. When every policy abstains, the game rolls. `BlackBeltCounters.LastDecidedBy` names the deciding policy of the last check that reached the roll, or `native`.
 
 None of these methods shares its code with another method. A required hook that fails to install makes the registration return false and leaves the native phase in place. `SnesAiHost` still narrows a planned enemy act with its own postfixes on `CommonExtractTarget`, `ExtractTarget`, and `UniqueExtractTarget`. They run before a target policy.
 

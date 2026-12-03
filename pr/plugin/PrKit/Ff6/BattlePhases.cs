@@ -128,7 +128,8 @@ namespace PrKit.Ff6
             return BattlePhases.Subscribe(h, "blackbelt:" + BattlePhases.NameOf(name, decide), priority, shared, decide);
         }
 
-        // The deciding policy of the last Black Belt check, or "native".
+        // The deciding policy of the last check that reached the roll, or "native". A check the game wouldn't roll
+        // (no Black Belt, the same side) leaves it as it was.
         public static string LastDecidedBy => AppDomain.CurrentDomain.GetData(BattlePhases.Key + ".blackbelt-by") as string ?? "native";
     }
 
