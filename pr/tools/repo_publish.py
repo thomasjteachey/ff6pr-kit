@@ -14,7 +14,7 @@ sys.path.insert(0, HERE)
 from prkit import package  # noqa: E402
 
 KIT_REPO = os.path.join(os.path.dirname(PROJECT), "ff6pr-kit")
-KIT_URL = "https://github.com/thomasjteachey/ff6pr-kit.git"
+KIT_URL = "https://github.com/thomasjteachey/ffpr-kit.git"
 
 SKIP_DIRS = {"bin", "obj", "__pycache__", ".vs", ".git"}
 SKIP_EXT = (".sfc", ".smc", ".pyc", ".bin", ".dll", ".exe", ".pdb", ".zip", ".log")

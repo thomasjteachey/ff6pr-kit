@@ -1,7 +1,7 @@
-# FF6 Pixel Remaster modding kit
+# FINAL FANTASY Pixel Remaster modding kit
 
-The shared base of this project's mods for the Steam FINAL FANTASY Pixel Remasters (FF6 above
-all): what turns an SNES FF6 mod into Pixel Remaster data, the library their BepInEx plugins
+The shared base of this project's mods for the Steam FINAL FANTASY Pixel Remasters:
+what turns an SNES FF6 mod into Pixel Remaster data, the library their BepInEx plugins
 compile in, and the tools to build, test, package and install them.
 
 The mods have their own repositories and pin this one as their `kit/` git submodule:
