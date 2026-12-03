@@ -11,6 +11,8 @@ script and jumping to it keeps every vanilla index unchanged (hook()).
   .venv/Scripts/python tools/pr_script.py NAME [NAME...]   (dump with indices)
 """
 import copy
+import csv
+import fnmatch
 import glob
 import json
 import os
@@ -180,23 +182,108 @@ def save(script, out_root, name=None):
     return dest
 
 
-def list_in_map(out_root, group, folder, sub, names):
-    """Add scripts to their map's entry in the map group's package.json (the port's copy if it
-    wrote one, else vanilla's): a map loads only the scripts listed there (MapModel.GetScript;
-    a new script missing from it isn't found in game). Returns the package's asset key."""
+def register_room_assets(entry, *, scripts=(), entities=()):
+    """Register room-local scripts and trigger layers in a package map entry."""
+    for kind, names in (("script", scripts), ("entity", entities)):
+        for name in names:
+            asset = f"{entry['name']}/{name}"
+            assets = entry.setdefault(kind, [])
+            if not any(x["asset"] == asset or x["name"] == name for x in assets):
+                assets.append({"name": name, "asset": asset})
+
+
+def list_in_map(out_root, group, folder, sub, names=(), *, entities=()):
+    """Register room assets in the output package, starting from vanilla if needed.
+
+    Returns the package's Magicite asset key.
+    """
     tail = (group, "Assets", "GameAssets", "Serial", "Res", "Map", folder, "package.json")
     out = os.path.join(out_root, *tail)
     src = out if os.path.exists(out) else os.path.join(P.VANILLA, *tail)
-    doc = json.load(open(src, encoding="utf-8"))
+    with open(src, encoding="utf-8") as f:
+        doc = json.load(f)
     entry = next(m for m in doc["map"] if m["name"] == sub)
-    for name in names:
-        asset = f"{sub}/{name}"
-        if not any(x["asset"] == asset for x in entry["script"]):
-            entry["script"].append({"name": name, "asset": asset})
+    register_room_assets(entry, scripts=names, entities=entities)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
     return f"Assets/GameAssets/Serial/Res/Map/{folder}/package"
+
+
+_MAP_FILES = "map_*/Assets/GameAssets/Serial/Res/Map"
+_MAP_CSV = "master/Assets/GameAssets/Serial/Data/Master/map.csv"
+
+
+def field_scripts(out_root, paths=None):
+    """Yield (relative path, document) for room scripts written by a port."""
+    if paths is None:
+        paths = (os.path.relpath(path, out_root) for path in
+                 sorted(glob.glob(os.path.join(out_root, _MAP_FILES, "*", "*", "sc_*.json"))))
+    for path in paths:
+        rel = path.replace("\\", "/")
+        if fnmatch.fnmatchcase(rel, _MAP_FILES + "/*/*/sc_*.json"):
+            with open(os.path.join(out_root, rel), encoding="utf-8-sig") as f:
+                yield rel, json.load(f)
+
+
+def continuation_problems(out_root, scripts=None, *, registrations=None, map_rows=None):
+    """Find named battle and warp continuations absent from the room that will run them.
+
+    Supply (relative path, script) pairs to check a subset or scripts still in memory.
+    Seed builders can supply their baseline's registrations as {script: (group, folder, room)}.
+    A porter can supply pending map rows by ID before it writes map.csv.
+    """
+    links = []
+    for rel, script in field_scripts(out_root) if scripts is None else scripts:
+        for index, op in enumerate(script.get("Mnemonics", ())):
+            command = op["mnemonic"]
+            if command not in ("ChangeMap", "Encount", "EncountBoss"):
+                continue
+            operands = op.get("operands") or {}
+            names = operands.get("sValues") or ()
+            if not names or not names[0]:
+                continue
+            source = os.path.basename(os.path.dirname(rel))
+            target = operands["iValues"][0] if command == "ChangeMap" else source
+            links.append((rel, index, command, names[0], target))
+    if not links:
+        return []
+
+    packages = {}
+    for base in (P.VANILLA, out_root):
+        for path in sorted(glob.glob(os.path.join(base, _MAP_FILES, "*", "package.json"))):
+            packages[os.path.relpath(path, base)] = path
+    listed = {}
+    for path in packages.values():
+        with open(path, encoding="utf-8-sig") as f:
+            for room in json.load(f)["map"]:
+                listed.setdefault(room["name"], set()).update(s["name"] for s in room.get("script", ()))
+    for name, (_, _, room) in (registrations or {}).items():
+        listed.setdefault(room, set()).add(name)
+
+    rooms = {}
+    if any(command == "ChangeMap" for _, _, command, _, _ in links):
+        for base in (P.VANILLA, out_root):
+            path = os.path.join(base, _MAP_CSV)
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8-sig", newline="") as f:
+                    rooms.update((int(row["id"]), row["map_name"]) for row in csv.DictReader(f))
+        rooms.update((mid, row["map_name"]) for mid, row in (map_rows or {}).items())
+
+    problems = []
+    for rel, index, command, name, target in links:
+        room = rooms.get(target) if command == "ChangeMap" else target
+        if name not in listed.get(room, ()):
+            destination = room or f"map ID {target}"
+            problems.append(f"{rel}[{index}] {command}: {name} is missing from {destination}'s script list")
+    return problems
+
+
+def require_continuations(out_root, scripts=None, **kwargs):
+    """Fail an event build before shipping references the field interpreter cannot resolve."""
+    problems = continuation_problems(out_root, scripts, **kwargs)
+    if problems:
+        raise ValueError("Unresolved field event continuations:\n" + "\n".join(problems))
 
 
 def room_objects(out_root, room, extra=(), skip=()):
