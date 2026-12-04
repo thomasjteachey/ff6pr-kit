@@ -890,6 +890,9 @@ def new_fights(van, mod, tables, log):
     # battle routine and escape type (the mod's Stooges, 346 on 461: sc_b_2028's "dream brothers" system call
     # puts them on stage; without it they stood at 0 HP and the battle never left its opening)
     keep = set(profile_setting("snes_ai_new_fights_keep_routine", ()) or ())
+    # columns a fight takes from elsewhere than its template ({formation: {column: value}}): BNW's Sealed Gate Kefka
+    # has vanilla's event battle's look (454) but a boss fight's battle flags, not that event battle's
+    columns = profile_setting("snes_ai_new_fights_columns", {}) or {}
     mp = tables.setdefault("monster_party", P.Table("monster_party"))
     porter = E.EncounterPorter(van, mod, tables, log)
     made = set()
@@ -901,6 +904,10 @@ def new_fights(van, mod, tables, log):
         if f not in keep:
             row["script_name"] = "0"   # the look only: none of the template fight's battle routine
             row["not_escape"] = "2" if any(mod.data[0x0F0000 + 32 * e + 19] & 0x08 for e, _, _ in E.formation(mod, f)) else row["not_escape"]
+        for col, val in columns.get(f, {}).items():
+            if col not in row:
+                raise ValueError(f"new fight {f:#x}: monster_party has no column {col}")
+            row[col] = str(val)
         mp.rows[pid] = row
         made.add(pid)
         log(f"  new fight: formation {f:#x} as party {pid} ({'party ' + str(template) + ', its routine kept' if f in keep else 'look of party ' + str(template)})")
