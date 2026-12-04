@@ -44,7 +44,7 @@ namespace PrKit.Ff6
             if (m == null) { Kit.Warn($"{tag} autobattle: ActSelectAuto.CreateActDataAuto(BattleActData) not found: auto acts unguarded"); return; }
             h.Patch(m, postfix: new HarmonyMethod(typeof(AutoTargets), nameof(CreateActDataAuto_Postfix)));
             Kit.Info($"{tag} autobattle: a party member's auto act at the enemy side keeps to this fight's monsters");
-            Harness.Register("autoaim", a => Command(a), "autoaim [p<N> | guard on|off]: aim the next party auto act at party member N (test the guard), or turn the guard off/on");
+            Harness.Register("autoaim", a => Command(a), "autoaim [auto | p<N> | guard on|off]: auto = Active mode + party on auto at 9999 HP; p<N> aims the next party auto act at party member N (test the guard), or turn the guard off/on");
         }
 
         public static void CreateActDataAuto_Postfix(BattleActData __result)
@@ -115,8 +115,25 @@ namespace PrKit.Ff6
             catch (Exception) { return "?"; }
         }
 
+        // tests: Active mode, the party on auto at 9999 HP, once (a headless battle in Wait mode never moves on)
+        static string Auto()
+        {
+            var battle = BattlePlugManager.Instance();
+            if (battle == null || !battle.IsBattle()) return "error: not in battle";
+            var cfg = Last.Management.UserDataManager.Instance()?.Config;
+            if (cfg != null) cfg.BattleModeIndex = 0;
+            Last.UI.BattleUIManager.Instance?.SetIsAuto(true);
+            foreach (var pu in battle.GetPlayerUnits())
+            {
+                var pr = pu?.BattleUnitDataInfo?.Parameter;
+                if (pr != null && pr.CurrentHP > 0) { if (pr.BaseMaxHp < 9999) pr.BaseMaxHp = 9999; pr.CurrentHP = 9999; }
+            }
+            return "autoaim auto: Active mode, the party on auto at 9999 HP";
+        }
+
         static string Command(string[] a)
         {
+            if (a.Length >= 1 && a[0] == "auto") return Auto();
             if (a.Length >= 2 && a[0] == "guard") { Guard = a[1] != "off"; return $"autoaim guard {(Guard ? "on" : "off")}"; }
             if (a.Length >= 1 && a[0].StartsWith("p") && int.TryParse(a[0].Substring(1), out int n)) { forceAt = n; return $"autoaim: the next party auto act goes at party member {n}"; }
             return $"autoaim: guard {(Guard ? "on" : "off")}, {fixedCount} re-aimed, last: {last}";
